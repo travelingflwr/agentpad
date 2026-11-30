@@ -119,14 +119,23 @@ transcript and types what you write into it:
 
 ## Install
 
-You need [Rex](https://superlogical.com), Go 1.27 or later, and
-[Claude Code](https://claude.com/claude-code).
+You need [Rex](https://superlogical.com) and
+[Claude Code](https://claude.com/claude-code). On macOS or Linux, with Homebrew:
+
+```sh
+brew trust travelingflwr/tap   # newer Homebrew asks you to trust a tap first
+brew install travelingflwr/tap/agentpad
+agentpad install               # adds its hooks to ~/.claude/settings.json
+```
+
+Or download a build from [Releases](https://github.com/travelingflwr/agentpad/releases),
+or build it yourself with Go 1.27 or later:
 
 ```sh
 git clone https://github.com/travelingflwr/agentpad
 cd agentpad
 make install               # builds ~/.local/bin/agentpad
-agentpad install           # adds its hooks to ~/.claude/settings.json
+agentpad install
 ```
 
 `agentpad install` backs up your settings first, keeps everything else in

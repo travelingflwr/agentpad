@@ -42,12 +42,9 @@ func runInstall(args []string, remove bool) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	self, err := os.Executable()
+	self, err := selfPath()
 	if err != nil {
 		return err
-	}
-	if p, err := filepath.EvalSymlinks(self); err == nil {
-		self = p
 	}
 	data, err := os.ReadFile(*path)
 	if err != nil && !os.IsNotExist(err) {

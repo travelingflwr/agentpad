@@ -68,6 +68,9 @@ func main() {
 		err = runInstall(args, true)
 	case "render":
 		err = runRender(args)
+	case "version", "-v", "--version":
+		fmt.Println("agentpad", version)
+		return
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
