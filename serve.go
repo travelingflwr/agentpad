@@ -157,6 +157,8 @@ type server struct {
 	fails  map[string][]time.Time // auth failures by address
 
 	localHash string // the local token's hash (serve_local.go)
+
+	live *liveTracker // serve_live.go
 }
 
 func serve(port int, demo bool) error {
@@ -168,6 +170,7 @@ func serve(port int, demo bool) error {
 		port: port, host: strings.Split(host, ".")[0],
 		subs: map[chan []byte]bool{}, known: map[string]bool{}, pushed: map[string]bool{},
 		fails: map[string][]time.Time{},
+		live:  newLiveTracker(),
 	}
 	if demo {
 		s.host = "studio"
@@ -199,6 +202,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("GET /v1/agents/{session}", s.auth(s.handleAgent))
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
+	mux.HandleFunc("POST /v1/live", s.auth(s.handleLive))
 	mux.HandleFunc("DELETE /v1/devices/self", s.auth(s.handleUnpair))
 	handler := guard(mux, tlsHost)
 
@@ -259,10 +263,13 @@ func serve(port int, demo bool) error {
 	go func() {
 		tick := time.NewTicker(400 * time.Millisecond)
 		recheck := time.NewTicker(30 * time.Second)
+		live := time.NewTicker(3 * time.Second)
 		for {
 			select {
 			case <-tick.C:
 				s.refresh()
+			case <-live.C:
+				go s.liveTick()
 			case <-recheck.C:
 				for _, ip := range tailscaleIPs() {
 					listen(ip, tlsConf != nil)

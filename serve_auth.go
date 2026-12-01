@@ -32,6 +32,11 @@ type device struct {
 	LastAddr  string    `json:"last_addr,omitempty"`
 	APNsToken string    `json:"apns_token,omitempty"`
 	APNsEnv   string    `json:"apns_env,omitempty"` // sandbox or production
+
+	// Live Activities (serve_live.go), when turned on in Nod.
+	LiveOn    bool   `json:"live_on,omitempty"`
+	LiveStart string `json:"live_start_token,omitempty"` // push-to-start
+	LiveToken string `json:"live_token,omitempty"`       // the current activity
 }
 
 func configDir() string {
