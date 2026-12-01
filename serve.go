@@ -850,9 +850,11 @@ func (s *server) pushLater(r apiRequest) {
 	if !still {
 		return
 	}
-	a := alert{Title: "Needs you", Body: "An agent needs you in " + clip(r.Project, 40), RequestID: r.ID, Thread: "needs-you"}
+	a := alert{Title: "Needs you", Body: "An agent needs you in " + clip(r.Project, 40), RequestID: r.ID,
+		Thread: "needs-you", Category: "NEEDS_YOU"}
 	if r.Kind == "question" {
 		a.Body = "An agent has a question in " + clip(r.Project, 40)
+		a.Category = "QUESTION"
 	}
 	s.pushAll(a)
 }

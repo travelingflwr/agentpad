@@ -33,6 +33,7 @@ type alert struct {
 	Body      string
 	RequestID string
 	Thread    string
+	Category  string // NEEDS_YOU (Allow and Deny buttons) or QUESTION
 }
 
 type pusher interface {
@@ -145,11 +146,15 @@ func (p *apnsDirect) push(d device, a alert) error {
 			"alert":     map[string]string{"title": a.Title, "body": a.Body},
 			"sound":     "default",
 			"thread-id": a.Thread,
-			"category":  "NEEDS_YOU",
 		},
 	}
 	if a.RequestID != "" {
 		payload["rid"] = a.RequestID
+		// Nod's service extension fetches the request from this Mac and shows
+		// it on the phone, so the command never passes through Apple.
+		aps := payload["aps"].(map[string]any)
+		aps["mutable-content"] = 1
+		aps["category"] = orDefault(a.Category, "NEEDS_YOU")
 	}
 	body, _ := json.Marshal(payload)
 	jwt, err := p.token()
