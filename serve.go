@@ -155,6 +155,8 @@ type server struct {
 
 	failMu sync.Mutex
 	fails  map[string][]time.Time // auth failures by address
+
+	localHash string // the local token's hash (serve_local.go)
 }
 
 func serve(port int, demo bool) error {
@@ -202,6 +204,12 @@ func serve(port int, demo bool) error {
 
 	if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 		return err
+	}
+	if h, err := newLocalToken(); err == nil {
+		s.localHash = h
+		defer os.Remove(localTokenPath())
+	} else {
+		fmt.Println("Local token: off (" + err.Error() + ")")
 	}
 	info, _ := json.Marshal(serveInfo{PID: os.Getpid(), Port: port, Started: time.Now(), TLSHost: tlsHost})
 	writeAtomic(serveInfoPath(), info)
@@ -430,6 +438,10 @@ func (s *server) auth(h authed) http.HandlerFunc {
 			return
 		}
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if ok && localCaller(r, tok, s.localHash) {
+			h(w, r, device{ID: localDeviceID, Name: "This Mac"})
+			return
+		}
 		d, found := deviceFor(strings.TrimSpace(tok))
 		if !ok || !found {
 			s.failed(addr)
@@ -485,6 +497,11 @@ type apiAgent struct {
 	Cost   *apiCost   `json:"cost,omitempty"`
 	Trail  []apiTrail `json:"trail,omitempty"` // recent activity, newest first
 	Ports  []int      `json:"ports,omitempty"`
+
+	// Where it runs in Rex, so an app on the Mac can go to its pane.
+	RexSession string `json:"rex_session,omitempty"`
+	RexBlock   string `json:"rex_block,omitempty"`
+	RexServer  string `json:"rex_server,omitempty"`
 }
 
 type apiLine struct {
@@ -752,6 +769,7 @@ func buildSnapshot(host string) apiSnapshot {
 func addStory(aa *apiAgent, a Agent) {
 	st := storyOf(a.Transcript)
 	aa.Cwd = a.Cwd
+	aa.RexSession, aa.RexBlock, aa.RexServer = a.RexSession, a.RexBlock, a.RexServer
 	aa.Recap = clip(st.Recap, 1000)
 	aa.PR = st.PR
 	aa.Files = st.Files
