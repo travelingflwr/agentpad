@@ -472,6 +472,19 @@ type apiAgent struct {
 	Context   *contextUse `json:"context,omitempty"`
 	Tasks     []agentTask `json:"tasks,omitempty"`
 	NeedsYou  bool        `json:"needs_you"`
+
+	// The story so far (story.go). All optional: an older app ignores them.
+	Cwd    string     `json:"cwd,omitempty"`
+	Recap  string     `json:"recap,omitempty"` // Claude Code's own "while you were away" summary
+	PR     *apiPR     `json:"pr,omitempty"`
+	Files  []string   `json:"files,omitempty"` // recently edited, newest first
+	Branch string     `json:"branch,omitempty"`
+	Mode   string     `json:"mode,omitempty"` // permission mode
+	Model  string     `json:"model,omitempty"`
+	Effort string     `json:"effort,omitempty"`
+	Cost   *apiCost   `json:"cost,omitempty"`
+	Trail  []apiTrail `json:"trail,omitempty"` // recent activity, newest first
+	Ports  []int      `json:"ports,omitempty"`
 }
 
 type apiLine struct {
@@ -726,12 +739,41 @@ func buildSnapshot(host string) apiSnapshot {
 		if c, ok := contextOf(a); ok {
 			aa.Context = &c
 		}
+		addStory(&aa, a)
 		snap.Agents = append(snap.Agents, aa)
 	}
 	if p, ok := loadPlan(); ok {
 		snap.Plan = &p
 	}
 	return snap
+}
+
+// addStory fills in the richer card: recap, PR, files, cost, trail, ports.
+func addStory(aa *apiAgent, a Agent) {
+	st := storyOf(a.Transcript)
+	aa.Cwd = a.Cwd
+	aa.Recap = clip(st.Recap, 1000)
+	aa.PR = st.PR
+	aa.Files = st.Files
+	aa.Branch = st.Branch
+	aa.Mode = st.Mode
+	if f, ok := factsOf(a.SessionID); ok {
+		c := f.Cost
+		aa.Cost = &c
+		aa.Model, aa.Effort = f.Model, f.Effort
+	}
+	at := a.Updated
+	if a.State != stWorking && a.State != stWaiting {
+		at = time.Time{} // only note activity while it's live
+	}
+	if !at.IsZero() {
+		aa.Trail = trailOf(a.SessionID, a.Activity, at)
+	} else {
+		aa.Trail = trailOf(a.SessionID, "", at)
+	}
+	if a.State != stEnded {
+		aa.Ports = portsOf(a)
+	}
 }
 
 // refresh rebuilds the snapshot and tells the streams when it changed.

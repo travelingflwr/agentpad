@@ -51,6 +51,7 @@ func planPath() string { return filepath.Join(stateDir(), "plan.json") }
 func runStatusline(args []string) error {
 	in, _ := io.ReadAll(os.Stdin)
 	noteStatus(in)
+	noteFacts(in)
 	if len(args) == 0 {
 		return nil
 	}
