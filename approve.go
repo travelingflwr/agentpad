@@ -781,7 +781,7 @@ func trimContext(lines []codeLine, keep int) []codeLine {
 // fitLayer resizes the sheet's floating layer to the sheet, keeping its
 // bottom edge where it was.
 func fitLayer(s *screen, wantPt float64) {
-	session, me := os.Getenv("REX_SESSION"), os.Getenv("REX_BLOCK")
+	session, me := rexSession(), os.Getenv("REX_BLOCK")
 	if session == "" || me == "" {
 		return
 	}

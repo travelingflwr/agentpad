@@ -139,7 +139,7 @@ func floatSheet(in hookInput, label string) (approvalResult, bool) {
 	if !inRex() {
 		return remoteOnly(in, label)
 	}
-	own, block := os.Getenv("REX_SESSION"), os.Getenv("REX_BLOCK")
+	own, block := rexSession(), os.Getenv("REX_BLOCK")
 	target := own
 	watched := watchedSessions("")
 	if !contains(watched, own) && len(watched) > 0 {

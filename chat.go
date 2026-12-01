@@ -315,7 +315,7 @@ func runChat(args []string) error {
 	if len(rest) > 0 {
 		dir, _ = filepath.Abs(rest[0])
 	}
-	session, engine := os.Getenv("REX_SESSION"), *attach // the engine's session and pane
+	session, engine := rexSession(), *attach // the engine's session and pane
 	if engine != "" {
 		a, ok := engineAgent(engine)
 		if !ok || a.RexSession == "" {
@@ -340,7 +340,7 @@ func runChat(args []string) error {
 	// float here.
 	sp := surfacePath(session)
 	os.MkdirAll(filepath.Dir(sp), 0o700)
-	surf, _ := json.Marshal(map[string]any{"session": os.Getenv("REX_SESSION"), "block": os.Getenv("REX_BLOCK"), "pid": os.Getpid()})
+	surf, _ := json.Marshal(map[string]any{"session": rexSession(), "block": os.Getenv("REX_BLOCK"), "pid": os.Getpid()})
 	writeAtomic(sp, surf)
 	defer os.Remove(sp)
 

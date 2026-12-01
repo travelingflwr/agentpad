@@ -216,7 +216,7 @@ func recordEvent(in hookInput) error {
 		if in.TranscriptPath != "" && in.AgentID == "" {
 			a.Transcript = in.TranscriptPath
 		}
-		if v := os.Getenv("REX_SESSION"); v != "" {
+		if v := rexSession(); v != "" {
 			a.RexSession, a.RexBlock, a.RexServer = v, os.Getenv("REX_BLOCK"), os.Getenv("REX_SERVER")
 		}
 		if a.Host == "" {

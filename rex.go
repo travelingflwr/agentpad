@@ -10,11 +10,43 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 const shellFlavor = "com.superlogical.terminal.shell"
 
-func inRex() bool { return os.Getenv("REX_SESSION") != "" }
+func inRex() bool { return rexSession() != "" }
+
+var rexSessionCache struct {
+	sync.Once
+	id string
+}
+
+// rexSession is the Rex session this process runs in. Rex stopped setting
+// REX_SESSION in server preview.23 (2026-11-23); new terminals set only
+// REX_BLOCK, so the session is looked up from the block, once per process.
+func rexSession() string {
+	if v := os.Getenv("REX_SESSION"); v != "" {
+		return v
+	}
+	rexSessionCache.Do(func() {
+		block := os.Getenv("REX_BLOCK")
+		if block == "" {
+			return
+		}
+		out, err := exec.Command("rex", "block", "inspect", block, "--json").Output()
+		if err != nil {
+			return
+		}
+		var res struct {
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal(out, &res) == nil {
+			rexSessionCache.id = res.SessionID
+		}
+	})
+	return rexSessionCache.id
+}
 
 // rexAPI calls a control API method. server is a Rex server address (from
 // REX_SERVER), or "" for the one this process belongs to.

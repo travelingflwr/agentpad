@@ -59,7 +59,7 @@ func runFloat(args []string) error {
 	if err := needRex(); err != nil {
 		return err
 	}
-	session := os.Getenv("REX_SESSION")
+	session := rexSession()
 	if v, err := viewSession("", session); err == nil {
 		for _, w := range v.Windows {
 			if w.WindowID != v.ActiveWindow {
