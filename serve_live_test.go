@@ -13,7 +13,7 @@ func TestLiveStateOf(t *testing.T) {
 		{Project: "busy", State: stWorking, Activity: "Running go test ./secret/..."},
 		{Project: "asks", State: stWaiting, NeedsYou: true},
 	}}
-	st := liveStateOf(snap)
+	st := liveStateOf(snap, nil)
 	if st.Needs != 1 || st.Working != 1 || len(st.Agents) != 3 {
 		t.Fatalf("got %+v", st)
 	}
@@ -27,12 +27,25 @@ func TestLiveStateOf(t *testing.T) {
 	}
 }
 
+func TestLiveStateUsesSessionLabels(t *testing.T) {
+	snap := apiSnapshot{Agents: []apiAgent{
+		{Project: "amyde", RexSession: "s1", State: stWorking},
+		{Project: "amyde", RexSession: "s2", State: stIdle},
+		{Project: "amyde", State: stIdle},
+	}}
+	st := liveStateOf(snap, map[string]string{"s1": "fix-nod-names", "s2": ""})
+	got := []string{st.Agents[0].Name, st.Agents[1].Name, st.Agents[2].Name}
+	if got[0] != "fix-nod-names" || got[1] != "amyde" || got[2] != "amyde" {
+		t.Fatalf("names: %v", got)
+	}
+}
+
 func TestLiveStateCapsRows(t *testing.T) {
 	var snap apiSnapshot
 	for i := 0; i < 10; i++ {
 		snap.Agents = append(snap.Agents, apiAgent{Project: "p", State: stIdle})
 	}
-	if n := len(liveStateOf(snap).Agents); n != liveRows {
+	if n := len(liveStateOf(snap, nil).Agents); n != liveRows {
 		t.Fatalf("%d rows, want %d", n, liveRows)
 	}
 }

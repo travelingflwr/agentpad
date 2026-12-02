@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -38,14 +39,20 @@ const (
 	liveStartGap = 2 * time.Minute  // between push-to-starts, while the activity's own token is on its way
 )
 
-func liveStateOf(snap apiSnapshot) liveState {
+// liveStateOf names each agent by its Rex session's label when it has one,
+// since several agents in one folder would otherwise share a name.
+func liveStateOf(snap apiSnapshot, labels map[string]string) liveState {
 	var st liveState
 	rank := map[string]int{"needs": 0, "working": 1, "idle": 2}
 	for _, a := range snap.Agents {
 		if a.State == stEnded {
 			continue
 		}
-		row := liveRow{Name: clip(a.Project, 24), State: "idle"}
+		name := labels[a.RexSession]
+		if name == "" {
+			name = a.Project
+		}
+		row := liveRow{Name: clip(name, 24), State: "idle"}
 		switch {
 		case a.NeedsYou:
 			row.State = "needs"
@@ -71,6 +78,10 @@ type liveTracker struct {
 	sent      map[string]string    // device -> content state last sent
 	started   map[string]time.Time // device -> last push-to-start
 	idleSince time.Time
+
+	labelMu  sync.Mutex
+	labels   map[string]string // Rex session -> label
+	labelsAt time.Time
 }
 
 func newLiveTracker() *liveTracker {
@@ -86,7 +97,7 @@ func (s *server) liveTick() {
 	s.mu.Lock()
 	snap := s.snap
 	s.mu.Unlock()
-	st := liveStateOf(snap)
+	st := liveStateOf(snap, s.live.labelsFor(snap))
 	data, _ := json.Marshal(st)
 	now := time.Now()
 
@@ -265,4 +276,36 @@ func hexToken(t string) bool {
 		}
 	}
 	return true
+}
+
+// labelsFor maps Rex session IDs to their labels, asking each Rex server the
+// agents run on at most every 30 seconds.
+func (t *liveTracker) labelsFor(snap apiSnapshot) map[string]string {
+	t.labelMu.Lock()
+	defer t.labelMu.Unlock()
+	if t.labels != nil && time.Since(t.labelsAt) < 30*time.Second {
+		return t.labels
+	}
+	labels := map[string]string{}
+	asked := map[string]bool{}
+	for _, a := range snap.Agents {
+		if a.RexSession == "" || asked[a.RexServer] {
+			continue
+		}
+		asked[a.RexServer] = true
+		var res struct {
+			Sessions []struct {
+				ID    string `json:"session_id"`
+				Label string `json:"label"`
+			} `json:"sessions"`
+		}
+		if rexAPI(a.RexServer, "session.list", map[string]any{}, &res) != nil {
+			continue
+		}
+		for _, x := range res.Sessions {
+			labels[x.ID] = strings.TrimSpace(x.Label)
+		}
+	}
+	t.labels, t.labelsAt = labels, time.Now()
+	return labels
 }
