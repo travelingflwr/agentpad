@@ -215,8 +215,28 @@ func readPlan(tc tofuCommand, cwd string) planSummary {
 	return s
 }
 
+// findTool finds tofu or terraform even when PATH is launchd's bare one,
+// as it is for `agentpad serve`, by also trying where they're usually
+// installed.
+func findTool(name string) (string, error) {
+	if p, err := exec.LookPath(name); err == nil || strings.Contains(name, "/") {
+		return p, err
+	}
+	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, "bin"))
+	}
+	for _, d := range dirs {
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
 func showPlan(tc tofuCommand, dir, path string) planSummary {
-	bin, err := exec.LookPath(tc.bin)
+	bin, err := findTool(tc.bin)
 	if err != nil {
 		return planSummary{err: fmt.Errorf("%s isn't installed here", tc.bin)}
 	}

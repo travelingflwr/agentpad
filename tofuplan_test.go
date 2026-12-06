@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strconv"
 	"testing"
 )
@@ -119,5 +120,15 @@ func TestShowsMore(t *testing.T) {
 		if showsMore(in) != want {
 			t.Errorf("%q: want %v", cmd, want)
 		}
+	}
+}
+
+func TestFindToolBarePath(t *testing.T) {
+	if _, err := os.Stat("/opt/homebrew/bin/tofu"); err != nil {
+		t.Skip("no Homebrew tofu here")
+	}
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	if p, err := findTool("tofu"); err != nil || p != "/opt/homebrew/bin/tofu" {
+		t.Errorf("got %q, %v", p, err)
 	}
 }
