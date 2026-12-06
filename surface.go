@@ -9,6 +9,7 @@ package main
 //
 //   agentpad surface [REQUEST.json]   a request as serve sends it to Nod
 //   agentpad surface board [SNAPSHOT.json]   the agent board (surface_board.go)
+//   agentpad surface show|update|wait  live surfaces anyone can drive (surface_live.go)
 
 import (
 	"encoding/json"
@@ -156,6 +157,12 @@ func armAfter(ms int64) string {
 }
 
 func runSurface(args []string) error {
+	if len(args) >= 1 {
+		switch args[0] {
+		case "show", "update", "wait", "pane":
+			return runSurfaceLive(args[0], args[1:])
+		}
+	}
 	if len(args) >= 1 && args[0] == "board" {
 		if len(args) == 2 { // a snapshot as serve sends it, for demos and tests
 			raw, err := os.ReadFile(args[1])

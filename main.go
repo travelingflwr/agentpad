@@ -29,6 +29,10 @@ const usage = `agentpad: Claude Code, at home in Rex
                                           agentpad notice --clear ID takes it back
   agentpad surface [REQUEST.json]         a request as a live surface (A2UI, catalog
                                           live-surfaces/1), for any renderer
+  agentpad surface board                  the agent board as a live surface
+  agentpad surface show FILE              show a surface in a pane beside yours; prints its id
+  agentpad surface update [FILE]          apply A2UI updateDataModel messages, one per line
+  agentpad surface wait ID [SECONDS]      wait for a press; prints it as an A2UI action
 
   agentpad hook                           (run by Claude Code's hooks)
   agentpad approve REQUEST                (the approval sheet's pane)
