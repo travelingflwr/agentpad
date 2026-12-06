@@ -23,6 +23,13 @@ import (
 // from answering it.
 const armDelay = 600 * time.Millisecond
 
+// dangerArmDelay is how long a sheet that destroys things waits.
+const dangerArmDelay = 3 * time.Second
+
+// flashFor is how long a destroying sheet's warning flashes before it
+// holds steady.
+const flashFor = 6 * time.Second
+
 type button struct {
 	decision, label, key string
 	primary              bool
@@ -68,7 +75,7 @@ func runApprove(args []string) error {
 	draw := func() {
 		s.begin()
 		s.background()
-		key := fmt.Sprint(s.ws, s.pal, armed, gone, sheet.scroll, sheet.unseen())
+		key := fmt.Sprint(s.ws, s.pal, armed, gone, sheet.scroll, sheet.unseen(), sheet.flash)
 		s.show("sheet", key, 1, s.ws.rows, 0, func() *image.RGBA {
 			img := s.canvas(s.heightPt())
 			r := s.renderer()
@@ -100,9 +107,20 @@ func runApprove(args []string) error {
 				}
 				continue
 			}
-			if !armed && now.Sub(opened) >= armDelay {
+			delay := armDelay
+			if sheet.destroys > 0 {
+				delay = dangerArmDelay
+			}
+			if !armed && now.Sub(opened) >= delay {
 				armed = true
 				draw()
+			}
+			if sheet.warning != "" {
+				flash := now.Sub(opened) >= flashFor || !sheet.flash
+				if flash != sheet.flash {
+					sheet.flash = flash
+					draw()
+				}
 			}
 			switch {
 			case watch.answered():
@@ -168,7 +186,7 @@ func runApprove(args []string) error {
 			} else if ev.key.mods&^modShift == 0 {
 				for _, b := range sheet.buttons {
 					if ev.key.code == rune(b.key[0]) || ev.key.code == rune(strings.ToUpper(b.key)[0]) ||
-						b.primary && ev.key.code == keyEnter {
+						b.primary && ev.key.code == keyEnter && sheet.destroys == 0 {
 						decision = b.decision
 					}
 				}
@@ -211,6 +229,10 @@ type sheet struct {
 	prose   string // for a fetch: what it will ask of the page
 	always  string // what Always allow adds, or "" for no such option
 	buttons []button
+
+	destroys int    // a plan that destroys this many things
+	warning  string // shown in a red band under the title
+	flash    bool   // the band's bright phase
 
 	// When the code is longer than the sheet, it scrolls. Allow waits until
 	// the last line has been on screen: you can't allow what you haven't
@@ -317,6 +339,9 @@ func newSheet(req approvalRequest) *sheet {
 		sh.buttons = append(sh.buttons, button{decision: "always", label: "Always allow", key: "a"})
 	}
 	sh.buttons = append(sh.buttons, button{decision: "deny", label: "Deny", key: "n"})
+	if sh.destroys > 0 {
+		sh.buttons[0].label = fmt.Sprintf("Destroy %d", sh.destroys)
+	}
 	return sh
 }
 
@@ -455,6 +480,9 @@ func (sh *sheet) height(r *renderer, w float64) float64 {
 		h += 18 * float64(min(2, len(r.wrap(sh.detail, 12.5, false, x1-x0))))
 	}
 	h += 14
+	if sh.warning != "" {
+		h += warnH + 12
+	}
 	if len(sh.code) > 0 {
 		m := r.mono()
 		cols := max(10, int((x1-x0-2*codePad-14)/m.width("M", codeSize, false)))
@@ -495,6 +523,16 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 		}
 	}
 	y += 14
+	if sh.warning != "" {
+		a := 0.16
+		if sh.flash {
+			a = 0.42
+		}
+		r.fillRoundRect(img, x0, y, x1, y+warnH, 8, r.tinted(r.red(), a))
+		r.fillRect(img, x0, y+4, x0+4, y+warnH-4, r.red())
+		r.text(img, sh.warning, x0+16, y+warnH/2+5, 13.5, true, r.pal.text, x1-x0-24)
+		y += warnH + 12
+	}
 
 	// The footer, laid out from the bottom up.
 	bottom := h - sheetPad
@@ -623,6 +661,9 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 		bg, fg := r.tinted(r.pal.text, 0.09*fade), premulOr(r, r.pal.text, fade)
 		if b.primary {
 			bg, fg = r.tinted(r.pal.accent, fade), white
+			if sh.destroys > 0 {
+				bg, fg = r.tinted(r.red(), fade), rgb(255, 255, 255)
+			}
 		}
 		if b.decision == "deny" {
 			fg = premulOr(r, r.red(), fade)
@@ -648,6 +689,11 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 	hint := "Esc answers in the terminal instead"
 	if !armed {
 		hint = "Getting ready…"
+		if sh.destroys > 0 {
+			hint = "Take a moment: this plan destroys things"
+		}
+	} else if sh.destroys > 0 && !sh.unseen() {
+		hint = "Enter won't approve this one: press y or click Destroy"
 	} else if sh.unseen() {
 		hint = "Space shows the rest; you can allow once you've seen it all"
 	}
@@ -828,3 +874,6 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// warnH is the height of a sheet's warning band.
+const warnH = 36.0

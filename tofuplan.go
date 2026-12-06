@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -96,9 +97,10 @@ type planJSON struct {
 
 // planSummary is a plan as the sheet shows it.
 type planSummary struct {
-	counts string // "2 to add · 1 to replace"
-	lines  []codeLine
-	err    error
+	counts   string // "2 to add · 1 to replace"
+	destroys int    // destroyed or replaced
+	lines    []codeLine
+	err      error
 }
 
 var planCache struct {
@@ -212,6 +214,7 @@ func summarise(p planJSON) planSummary {
 		}
 	}
 	var s planSummary
+	s.destroys = len(destroy.lines) + len(replace.lines)
 	var counts []string
 	for _, g := range []group{create, update, replace, destroy} {
 		if n := len(g.lines); n > 0 {
@@ -313,7 +316,33 @@ func tofuSheet(sh *sheet, command, description, cwd string) bool {
 	} else {
 		sh.detail = ps.counts + " · " + filepath.Base(tc.planfile)
 		sh.code = append(append([]codeLine{}, ps.lines...), codeLine{lnNote, command})
+		if ps.destroys > 0 {
+			// Destroying things is where a habit of tapping Allow does harm,
+			// so this sheet looks and acts differently: a red, named button
+			// that arms slowly, and a warning that flashes while it does.
+			sh.destroys = ps.destroys
+			sh.title = fmt.Sprintf("Apply a plan · destroys %d", ps.destroys)
+			sh.warning = "Read this closely before approving"
+			if n := firstName(); n != "" {
+				sh.warning += ", " + n
+			}
+			sh.warning += "."
+		}
 	}
 	sh.prose = description
 	return true
+}
+
+// firstName is who the warning speaks to: AGENTPAD_NAME, or the first word
+// of the account's full name.
+func firstName() string {
+	if n := strings.TrimSpace(os.Getenv("AGENTPAD_NAME")); n != "" {
+		return n
+	}
+	if u, err := user.Current(); err == nil {
+		if f := strings.Fields(u.Name); len(f) > 0 {
+			return f[0]
+		}
+	}
+	return ""
 }
