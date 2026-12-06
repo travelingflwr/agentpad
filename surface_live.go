@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -97,6 +99,7 @@ func surfaceShow(file string) error {
 	if err := os.MkdirAll(surfacesDir(), 0o700); err != nil {
 		return err
 	}
+	doc["opened"] = time.Now().UTC().Format(time.RFC3339Nano)
 	out, _ := json.Marshal(doc)
 	if err := writeAtomic(liveSurfacePath(id), out); err != nil {
 		return err
@@ -324,6 +327,18 @@ func surfaceWait(id string, limit time.Duration) error {
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			return fmt.Errorf("nothing was pressed")
 		}
+		if _, err := os.Stat(liveSurfacePath(id)); err != nil {
+			if f, err := os.Open(p); err == nil { // one last look
+				f.Seek(start, io.SeekStart)
+				line, err := bufio.NewReader(f).ReadString('\n')
+				f.Close()
+				if err == nil {
+					fmt.Print(line)
+					return nil
+				}
+			}
+			return fmt.Errorf("the surface was closed with nothing pressed")
+		}
 		time.Sleep(200 * time.Millisecond)
 	}
 }
@@ -341,6 +356,7 @@ func appendSurfaceEvent(id string, msg []byte) {
 // data and nothing else: scroll, an "are you sure?" and buttons still asleep
 // all stay as they were. A press of an action with an answer ends it.
 func runSurfacePane(s *screen, id string) error {
+	defer closeSurface(id)
 	p := liveSurfacePath(id)
 	raw, err := os.ReadFile(p)
 	if err != nil {
@@ -463,6 +479,12 @@ func runSurfacePane(s *screen, id string) error {
 				continue
 			}
 			changed := wake(now)
+			if _, err := os.Stat(p); err != nil { // answered on the phone, say
+				sd.gone = "Answered elsewhere"
+				closeIn = now.Add(900 * time.Millisecond)
+				draw()
+				continue
+			}
 			if st := stamp(); st != seen {
 				seen = st
 				changed = reload() || changed
@@ -519,4 +541,83 @@ func runSurfacePane(s *screen, id string) error {
 			}
 		}
 	}
+}
+
+// closeSurface takes a surface off every screen: the Mac pane sees its
+// document go and closes, and serve stops sending it to Nod. Its events stay,
+// for a wait that's still reading them.
+func closeSurface(id string) {
+	os.Rename(liveSurfacePath(id), liveSurfacePath(id)+".closed")
+}
+
+// openSurfaces are the live surfaces showing now, oldest first, for Nod.
+func openSurfaces() []json.RawMessage {
+	paths, _ := filepath.Glob(filepath.Join(surfacesDir(), "*.json"))
+	type entry struct {
+		raw json.RawMessage
+		t   time.Time
+	}
+	var all []entry
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil || len(raw) > 1<<20 {
+			continue
+		}
+		if _, err := loadSurfaceDrawing(raw); err != nil {
+			continue
+		}
+		var head struct {
+			Opened string `json:"opened"`
+		}
+		json.Unmarshal(raw, &head)
+		t, _ := time.Parse(time.RFC3339Nano, head.Opened)
+		all = append(all, entry{raw, t})
+	}
+	slices.SortStableFunc(all, func(a, b entry) int { return a.t.Compare(b.t) })
+	out := make([]json.RawMessage, 0, len(all))
+	for _, e := range all {
+		out = append(out, e.raw)
+	}
+	return out
+}
+
+// handleSurfaceAction is a press on the phone: the same A2UI action a press
+// on the Mac sends. An action that asks "are you sure?" must come confirmed;
+// one with an answer closes the surface everywhere.
+func (s *server) handleSurfaceAction(w http.ResponseWriter, r *http.Request, d device) {
+	id := r.PathValue("id")
+	var in struct {
+		Name    string         `json:"name"`
+		Context map[string]any `json:"context"`
+		Confirm bool           `json:"confirm"`
+	}
+	if safeName(id) != id || json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	raw, err := os.ReadFile(liveSurfacePath(id))
+	if err != nil {
+		writeJSON(w, http.StatusGone, map[string]string{"error": "that's closed now", "gone": "Closed on the Mac"})
+		return
+	}
+	var doc struct {
+		Actions map[string]surfaceAction `json:"actions"`
+	}
+	json.Unmarshal(raw, &doc)
+	a, ok := doc.Actions[in.Name]
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no such action"})
+		return
+	}
+	if a.Confirm != nil && !in.Confirm {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]string{"error": "confirm it first", "confirm": a.Confirm.Ask})
+		return
+	}
+	appendSurfaceEvent(id, surfaceActionMessage(id, in.Name, in.Context))
+	if a.Answer != "" {
+		closeSurface(id)
+	}
+	logRemote(map[string]any{"event": "surface", "device_id": d.ID, "device": d.Name, "surface": id, "action": in.Name})
+	go s.refresh()
+	writeJSON(w, http.StatusOK, map[string]string{"ok": "sent"})
 }

@@ -202,6 +202,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("GET /v1/agents/{session}", s.auth(s.handleAgent))
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
 	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
+	mux.HandleFunc("POST /v1/surfaces/{id}/action", s.auth(s.handleSurfaceAction))
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
 	mux.HandleFunc("POST /v1/live", s.auth(s.handleLive))
 	mux.HandleFunc("DELETE /v1/devices/self", s.auth(s.handleUnpair))
@@ -480,6 +481,9 @@ type apiSnapshot struct {
 	// BoardSurface is the agent board as a live surface, for a client that
 	// draws surfaces instead of its own board.
 	BoardSurface *surfaceDoc `json:"board_surface,omitempty"`
+	// Surfaces are the live surfaces showing now (agentpad surface show),
+	// whole, data as it is now.
+	Surfaces []json.RawMessage `json:"surfaces,omitempty"`
 }
 
 type apiAgent struct {
@@ -796,6 +800,7 @@ func buildSnapshot(host string) apiSnapshot {
 	}
 	board := boardSurface(snap, time.Now())
 	snap.BoardSurface = &board
+	snap.Surfaces = openSurfaces()
 	return snap
 }
 
