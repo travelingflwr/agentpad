@@ -27,6 +27,8 @@ const usage = `agentpad: Claude Code, at home in Rex
   agentpad render (sheet|board) -o FILE   draw a demo picture, for checking the look
   agentpad notice ID < notice.json        show a notice on Nod (title, project, text, lines);
                                           agentpad notice --clear ID takes it back
+  agentpad surface [REQUEST.json]         a request as a live surface (A2UI, catalog
+                                          live-surfaces/1), for any renderer
 
   agentpad hook                           (run by Claude Code's hooks)
   agentpad approve REQUEST                (the approval sheet's pane)
@@ -72,6 +74,8 @@ func main() {
 		err = runRender(args)
 	case "notice":
 		err = runNotice(args)
+	case "surface":
+		err = runSurface(args)
 	case "version", "-v", "--version":
 		fmt.Println("agentpad", version)
 		return
