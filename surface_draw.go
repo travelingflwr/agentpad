@@ -1,0 +1,399 @@
+package main
+
+// Drawing a live surface with agentpad's own drawing code: the second
+// renderer for catalog live-surfaces/1, after Rune's. It knows the catalog's
+// kinds and how actions behave, and nothing about approval sheets.
+//
+// The drawing code places text and boxes at points, so this brings a small
+// layout: a Column stacks its children, a Row puts them side by side, and a
+// Column that justifies spaceBetween pins its last child to the bottom.
+
+import (
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"strings"
+)
+
+var surfaceKinds = map[string]bool{"Column": true, "Row": true, "Text": true, "Button": true, "Notice": true, "Diff": true, "Divider": true}
+
+type surfaceDrawing struct {
+	data    any
+	comps   map[string]map[string]any
+	actions map[string]surfaceAction
+	// confirming is the action asking "are you sure?"; asleep holds actions
+	// whose buttons haven't woken yet; dim is the flashing Notice's off beat.
+	confirming string
+	asleep     map[string]bool
+	dim        bool
+}
+
+func loadSurfaceDrawing(raw []byte) (*surfaceDrawing, error) {
+	var doc struct {
+		Data any `json:"data"`
+		View struct {
+			CatalogID string           `json:"catalogId"`
+			Compact   []map[string]any `json:"compact"`
+		} `json:"view"`
+		Actions map[string]surfaceAction `json:"actions"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("the surface isn't JSON: %v", err)
+	}
+	if doc.View.CatalogID != "live-surfaces/1" {
+		return nil, fmt.Errorf("this renderer draws catalog live-surfaces/1, not %q", doc.View.CatalogID)
+	}
+	s := &surfaceDrawing{data: doc.Data, comps: map[string]map[string]any{}, actions: doc.Actions, asleep: map[string]bool{}}
+	for _, c := range doc.View.Compact {
+		id, _ := c["id"].(string)
+		kind, _ := c["component"].(string)
+		if id == "" {
+			return nil, fmt.Errorf("a component has no id")
+		}
+		if !surfaceKinds[kind] {
+			return nil, fmt.Errorf("%s: %q isn't in the catalog", id, kind)
+		}
+		s.comps[id] = c
+	}
+	if s.comps["root"] == nil {
+		return nil, fmt.Errorf("the view has no root")
+	}
+	return s, nil
+}
+
+// get is a property's value: a literal, or {"@path": "/a/b"} into the data.
+func (s *surfaceDrawing) get(c map[string]any, key string) any {
+	v := c[key]
+	if m, ok := v.(map[string]any); ok {
+		if p, ok := m["@path"].(string); ok {
+			return jsonPointer(s.data, p)
+		}
+	}
+	return v
+}
+
+func (s *surfaceDrawing) str(c map[string]any, key string) string {
+	switch v := s.get(c, key).(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+}
+
+func jsonPointer(v any, p string) any {
+	if p == "" || p == "/" {
+		return v
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
+		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		switch t := v.(type) {
+		case map[string]any:
+			v = t[part]
+		case []any:
+			var i int
+			if _, err := fmt.Sscan(part, &i); err != nil || i < 0 || i >= len(t) {
+				return nil
+			}
+			v = t[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+func children(c map[string]any) []string {
+	var out []string
+	if a, ok := c["children"].([]any); ok {
+		for _, k := range a {
+			if id, ok := k.(string); ok {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+func (s *surfaceDrawing) actionOf(c map[string]any) string {
+	a, _ := c["action"].(map[string]any)
+	ev, _ := a["event"].(map[string]any)
+	name, _ := ev["name"].(string)
+	return name
+}
+
+// toneColor is the theme: what each tone looks like here.
+func toneColor(r *renderer, tone string) color.RGBA {
+	switch tone {
+	case "muted":
+		return r.pal.gray
+	case "accent":
+		return r.pal.accent
+	case "success":
+		return r.green()
+	case "warning", "attention":
+		return r.amber()
+	case "error":
+		return r.red()
+	}
+	return r.pal.text
+}
+
+func tone(c map[string]any) string {
+	t, _ := c["tone"].(string)
+	return t
+}
+
+const surfaceGap = 12.0
+
+// lay draws component id at x, y in width w, or only measures it when img
+// is nil, and returns its height. h is the room below, for spaceBetween.
+func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h float64, depth int) float64 {
+	c := s.comps[id]
+	if c == nil || depth > 32 {
+		return 0
+	}
+	switch c["component"] {
+	case "Column":
+		kids := children(c)
+		spread := c["justify"] == "spaceBetween" && h > 0 && len(kids) > 1
+		top := y
+		for i, k := range kids {
+			if spread && i == len(kids)-1 {
+				// The last child sits at the bottom, with its question above it.
+				kh := s.lay(r, nil, k, x, 0, w, 0, depth+1) + s.askH(r, k, w)
+				y = max(y, top+h-kh)
+			}
+			y += s.ask(r, img, k, x, y, w)
+			y += s.lay(r, img, k, x, y, w, 0, depth+1)
+			if i < len(kids)-1 {
+				y += surfaceGap
+			}
+		}
+		return y - top
+	case "Row":
+		kids := children(c)
+		widths := make([]float64, len(kids))
+		total, rowH := 0.0, 0.0
+		for i, k := range kids {
+			widths[i] = s.width(r, k, w)
+			total += widths[i]
+		}
+		if gaps := buttonGap * float64(len(kids)-1); total+gaps > w {
+			for i := range widths {
+				widths[i] = (w - gaps) / float64(len(kids))
+			}
+		}
+		for i, k := range kids {
+			rowH = max(rowH, s.lay(r, img, k, x, y, widths[i], 0, depth+1))
+			x += widths[i] + buttonGap
+		}
+		return rowH
+	case "Text":
+		size, bold, rr := 12.5, false, r
+		switch c["variant"] {
+		case "title":
+			size, bold = 18, true
+		case "caption":
+			size, bold = 11.5, true
+		case "code":
+			size, rr = codeSize, r.mono()
+		}
+		lines := rr.wrap(s.str(c, "text"), size, bold, w)
+		lineH := size * 1.45
+		if img != nil {
+			for i, l := range lines {
+				rr.text(img, l, x, y+size+float64(i)*lineH, size, bold, toneColor(r, tone(c)), w)
+			}
+		}
+		return float64(len(lines)) * lineH
+	case "Notice":
+		bright := !(c["flash"] == true && s.dim)
+		return s.notice(r, img, s.str(c, "text"), tone(c), bright, x, y, w)
+	case "Diff":
+		return s.diff(r, img, s.get(c, "lines"), x, y, w)
+	case "Divider":
+		if img != nil {
+			r.fillRect(img, x, y, x+w, y+1, r.pal.divider)
+		}
+		return 1
+	case "Button":
+		if img != nil {
+			s.button(r, img, c, x, y, w)
+		}
+		return buttonH
+	}
+	return 0
+}
+
+// width is how wide a component would like to be in a Row: a button fits its
+// label, anything else takes what's left.
+func (s *surfaceDrawing) width(r *renderer, id string, w float64) float64 {
+	c := s.comps[id]
+	if c == nil || c["component"] != "Button" {
+		return w
+	}
+	label, key := s.buttonLabel(c)
+	extra := 40.0
+	if key != "" {
+		extra += 22
+	}
+	return r.width(r.clean(label, true), 13, true) + extra
+}
+
+func (s *surfaceDrawing) buttonLabel(c map[string]any) (label, key string) {
+	if child, ok := c["child"].(string); ok && s.comps[child] != nil {
+		label = s.str(s.comps[child], "text")
+	}
+	key, _ = c["key"].(string)
+	if name := s.actionOf(c); name != "" && name == s.confirming {
+		if cf := s.actions[name].Confirm; cf != nil {
+			label, key = cf.Label, cf.Key
+		}
+	}
+	return label, key
+}
+
+func (s *surfaceDrawing) button(r *renderer, img *image.RGBA, c map[string]any, x, y, w float64) {
+	fade := 1.0
+	if s.asleep[s.actionOf(c)] {
+		fade = 0.45
+	}
+	label, key := s.buttonLabel(c)
+	t := tone(c)
+	bg, fg := r.tinted(r.pal.text, 0.09*fade), premulOr(r, toneColor(r, t), fade)
+	if c["variant"] == "primary" {
+		fill := r.pal.accent
+		if t != "" && t != "neutral" && t != "muted" {
+			fill = toneColor(r, t)
+		}
+		bg, fg = r.tinted(fill, fade), rgb(255, 255, 255)
+	}
+	r.fillRoundRect(img, x, y, x+w, y+buttonH, buttonH/2, bg)
+	lw := r.width(r.clean(label, true), 13, true)
+	capW := 0.0
+	if key != "" {
+		capW = 16 + 6
+	}
+	cx := x + w/2 - (lw+capW)/2
+	r.drawRaw(img, r.clean(label, true), cx, y+buttonH/2+4.5, 13, true, fg)
+	if key != "" {
+		kx := cx + lw + 6
+		r.fillRoundRect(img, kx, y+7, kx+16, y+buttonH-7, 4, premul(rgb(255, 255, 255), 0.16*fade))
+		m := r.mono()
+		kw := m.width(key, 10.5, true)
+		m.drawRaw(img, key, kx+8-kw/2, y+buttonH/2+3.8, 10.5, true, fg)
+	}
+}
+
+func (s *surfaceDrawing) notice(r *renderer, img *image.RGBA, words, t string, bright bool, x, y, w float64) float64 {
+	lines := r.wrap(words, 13.5, true, w-32)
+	bh := float64(len(lines))*20 + 18
+	if img != nil {
+		a := 0.16
+		if bright {
+			a = 0.42
+		}
+		col := toneColor(r, t)
+		r.fillRoundRect(img, x, y, x+w, y+bh, 8, r.tinted(col, a))
+		r.fillRect(img, x, y+4, x+4, y+bh-4, col)
+		for i, l := range lines {
+			r.text(img, l, x+16, y+23+float64(i)*20, 13.5, true, r.pal.text, w-32)
+		}
+	}
+	return bh
+}
+
+// ask draws the "are you sure?" above a child that holds the confirming
+// action's button, and returns its height with the gap.
+func (s *surfaceDrawing) ask(r *renderer, img *image.RGBA, id string, x, y, w float64) float64 {
+	h := s.askH(r, id, w)
+	if h > 0 && img != nil {
+		s.notice(r, img, s.actions[s.confirming].Confirm.Ask, "error", true, x, y, w)
+	}
+	return h
+}
+
+func (s *surfaceDrawing) askH(r *renderer, id string, w float64) float64 {
+	if s.confirming == "" || s.actions[s.confirming].Confirm == nil || !s.holds(id, s.confirming, 0) {
+		return 0
+	}
+	return s.notice(r, nil, s.actions[s.confirming].Confirm.Ask, "error", true, 0, 0, w) + surfaceGap
+}
+
+func (s *surfaceDrawing) holds(id, action string, depth int) bool {
+	c := s.comps[id]
+	if c == nil || depth > 32 {
+		return false
+	}
+	if c["component"] == "Button" {
+		return s.actionOf(c) == action
+	}
+	if c["component"] == "Column" {
+		return false // a column asks for its own children
+	}
+	for _, k := range children(c) {
+		if s.holds(k, action, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *surfaceDrawing) diff(r *renderer, img *image.RGBA, v any, x, y, w float64) float64 {
+	items, _ := v.([]any)
+	var lines []codeLine
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		op, _ := m["op"].(string)
+		text, _ := m["text"].(string)
+		kind := lnPlain
+		switch op {
+		case "+":
+			kind = lnAdd
+		case "-":
+			kind = lnDel
+		case "…":
+			kind = lnNote
+		}
+		lines = append(lines, codeLine{kind, text})
+	}
+	m := r.mono()
+	cols := max(10, int((w-2*codePad-14)/m.width("M", codeSize, false)))
+	lines = wrapCode(lines, cols)
+	boxH := float64(len(lines))*codeLineH + 2*codePad
+	if img == nil {
+		return boxH
+	}
+	r.fillRoundRect(img, x, y, x+w, y+boxH, 8, r.tinted(r.pal.text, 0.06))
+	ly := y + codePad
+	for _, l := range lines {
+		ink, mark := r.pal.gray, ""
+		switch l.kind {
+		case lnAdd:
+			r.fillRect(img, x, ly, x+w, ly+codeLineH, r.tinted(r.green(), 0.14))
+			ink, mark = r.green(), "+"
+		case lnDel:
+			r.fillRect(img, x, ly, x+w, ly+codeLineH, r.tinted(r.red(), 0.14))
+			ink, mark = r.red(), "−"
+		case lnNote:
+			ink = r.pal.faint
+		}
+		base := ly + codeLineH - 4.5
+		if mark != "" {
+			m.drawRaw(img, mark, x+codePad, base, codeSize, true, ink)
+		}
+		m.drawRaw(img, codeText(m, l.text), x+codePad+14, base, codeSize, false, ink)
+		ly += codeLineH
+	}
+	return boxH
+}
+
+// draw lays the whole surface into the image.
+func (s *surfaceDrawing) draw(r *renderer, img *image.RGBA, w, h float64) {
+	s.lay(r, img, "root", sheetPad, sheetPad, w-2*sheetPad, h-2*sheetPad, 0)
+}

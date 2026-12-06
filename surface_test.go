@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestRequestSurface(t *testing.T) {
 	r := apiRequest{ID: "x", Project: "p", Title: "Apply a plan · destroys 2", Danger: true, Act: "Destroy 2",
@@ -22,5 +25,25 @@ func TestRequestSurface(t *testing.T) {
 	plain := requestSurface(apiRequest{ID: "y", Title: "Run a command", Text: "ls"})
 	if a := plain.Actions["allow"]; a.Confirm != nil || !a.Enter || a.ArmAfter != "0.6s" {
 		t.Errorf("an ordinary request shouldn't confirm: %+v", a)
+	}
+}
+
+func TestSurfaceDrawing(t *testing.T) {
+	r := apiRequest{ID: "x", Title: "Apply a plan · destroys 2", Danger: true, Act: "Destroy 2",
+		Warning: "Read this closely.", Confirm: "Are you sure?", Lines: []apiLine{{Op: "-", Text: "destroy a"}}}
+	raw, _ := json.Marshal(requestSurface(r))
+	sd, err := loadSurfaceDrawing(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd.confirming = "allow"
+	if label, key := sd.buttonLabel(sd.comps["allow"]); label != "Yes, destroy 2" || key != "d" {
+		t.Errorf("confirming should relabel the button: %q %q", label, key)
+	}
+	if !sd.holds("answers", "allow", 0) {
+		t.Error("the answers row should hold the allow button, so the question shows above it")
+	}
+	if _, err := loadSurfaceDrawing([]byte(`{"view":{"catalogId":"live-surfaces/1","compact":[{"id":"root","component":"Marquee"}]}}`)); err == nil {
+		t.Error("an unknown kind should be refused when the document is read")
 	}
 }

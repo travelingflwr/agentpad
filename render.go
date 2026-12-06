@@ -14,7 +14,7 @@ import (
 
 func runRender(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: agentpad render (sheet|bash|board) -o FILE")
+		return fmt.Errorf("usage: agentpad render (sheet|bash|board|surface) -o FILE")
 	}
 	what := args[0]
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
@@ -28,7 +28,9 @@ func runRender(args []string) error {
 	ask := fs.Bool("ask", false, "the chat: with a permission request to answer")
 	command := fs.String("command", "", "bash: the command to draw instead of the demo one")
 	cwd := fs.String("cwd", "", "bash: the directory the command runs in")
-	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step")
+	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step; surface: the action's")
+	surfaceFile := fs.String("surface", "", "surface: the surface document to draw")
+	asleep := fs.Bool("asleep", false, "surface: draw buttons before they wake")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -61,6 +63,24 @@ func runRender(args []string) error {
 			sh.confirm()
 		}
 		sh.draw(r, img, s.widthPt(), s.heightPt(), true, "")
+	case "surface":
+		raw, err := os.ReadFile(*surfaceFile)
+		if err != nil {
+			return err
+		}
+		sd, err := loadSurfaceDrawing(raw)
+		if err != nil {
+			return err
+		}
+		for name, a := range sd.actions {
+			if *confirming && a.Confirm != nil {
+				sd.confirming = name
+			}
+			if *asleep && a.ArmAfter != "" {
+				sd.asleep[name] = true
+			}
+		}
+		sd.draw(r, img, s.widthPt(), s.heightPt())
 	case "question", "multi":
 		req := demoQuestion(what == "multi")
 		qs := &questionSheet{req: req}
