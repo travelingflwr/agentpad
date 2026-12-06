@@ -30,6 +30,10 @@ const dangerArmDelay = 3 * time.Second
 // holds steady.
 const flashFor = 6 * time.Second
 
+// confirmDelay is how long "are you sure?" waits, so a double click or a
+// key held down can't answer both steps.
+const confirmDelay = 1200 * time.Millisecond
+
 type button struct {
 	decision, label, key string
 	primary              bool
@@ -110,6 +114,9 @@ func runApprove(args []string) error {
 			delay := armDelay
 			if sheet.danger {
 				delay = dangerArmDelay
+			}
+			if sheet.confirming {
+				delay = confirmDelay
 			}
 			if !armed && now.Sub(opened) >= delay {
 				armed = true
@@ -197,6 +204,13 @@ func runApprove(args []string) error {
 				draw()
 				continue
 			}
+			if decision == "allow" && sheet.danger && !sheet.confirming {
+				// Destroying things takes a second, deliberate yes.
+				sheet.confirm()
+				opened, armed = time.Now(), false
+				draw()
+				continue
+			}
 			if decision != "" {
 				answer(decision, "")
 				return nil
@@ -230,10 +244,13 @@ type sheet struct {
 	always  string // what Always allow adds, or "" for no such option
 	buttons []button
 
-	danger  bool   // slow to arm, red, no Enter: it can destroy things
-	act     string // the primary button's label when it isn't Allow
-	warning string // shown in a red band under the title
-	flash   bool   // the band's bright phase
+	danger bool   // slow to arm, red, no Enter: it can destroy things
+	act    string // the primary button's label when it isn't Allow
+	sure   string // what "are you sure?" asks about: "rex_window.work and 1 more"
+	// confirming is the second step of a dangerous sheet: are you sure?
+	confirming bool
+	warning    string // shown in a red band under the title
+	flash      bool   // the band's bright phase
 
 	// When the code is longer than the sheet, it scrolls. Allow waits until
 	// the last line has been on screen: you can't allow what you haven't
@@ -485,7 +502,7 @@ func (sh *sheet) height(r *renderer, w float64) float64 {
 	}
 	h += 14
 	if sh.warning != "" {
-		h += warnH + 12
+		h += sh.bandH(r, x1-x0) + 12
 	}
 	if len(sh.code) > 0 {
 		m := r.mono()
@@ -532,10 +549,13 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 		if sh.flash {
 			a = 0.42
 		}
-		r.fillRoundRect(img, x0, y, x1, y+warnH, 8, r.tinted(r.red(), a))
-		r.fillRect(img, x0, y+4, x0+4, y+warnH-4, r.red())
-		r.text(img, sh.warning, x0+16, y+warnH/2+5, 13.5, true, r.pal.text, x1-x0-24)
-		y += warnH + 12
+		bh := sh.bandH(r, x1-x0)
+		r.fillRoundRect(img, x0, y, x1, y+bh, 8, r.tinted(r.red(), a))
+		r.fillRect(img, x0, y+4, x0+4, y+bh-4, r.red())
+		for i, l := range r.wrap(sh.warning, 13.5, true, x1-x0-32) {
+			r.text(img, l, x0+16, y+23+float64(i)*20, 13.5, true, r.pal.text, x1-x0-32)
+		}
+		y += bh + 12
 	}
 
 	// The footer, laid out from the bottom up.
@@ -696,6 +716,8 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 		if sh.danger {
 			hint = "Take a moment: read it closely"
 		}
+	} else if sh.confirming {
+		hint = "Press d to confirm, or n to deny"
 	} else if sh.danger && !sh.unseen() {
 		hint = "Enter won't approve this one: press y or click " + sh.buttons[0].label
 	} else if sh.unseen() {
@@ -881,3 +903,25 @@ func fileExists(path string) bool {
 
 // warnH is the height of a sheet's warning band.
 const warnH = 36.0
+
+// confirm turns a dangerous sheet into its "are you sure?" step: a new
+// question, a new key for yes (so the key that got here can't answer it
+// too), and Deny still one press away.
+func (sh *sheet) confirm() {
+	sh.confirming, sh.flash = true, false
+	what := sh.sure
+	if what == "" {
+		what = "this"
+	}
+	sh.warning = "Are you sure? This will " + strings.ToLower(strings.Fields(sh.buttons[0].label)[0]) + " " + what + "."
+	sh.buttons = []button{
+		{decision: "allow", label: "Yes, " + strings.ToLower(sh.buttons[0].label), key: "d", primary: true},
+		{decision: "deny", label: "Deny", key: "n"},
+	}
+}
+
+// bandH is the warning band's height at width w: one line or more.
+func (sh *sheet) bandH(r *renderer, w float64) float64 {
+	n := len(r.wrap(sh.warning, 13.5, true, w-32))
+	return max(warnH, 16+20*float64(n))
+}

@@ -187,6 +187,10 @@ func runActivity(args []string) error {
 				if !p.armed() {
 					return
 				}
+				if kind != "deny" && newSheet(p.req).danger {
+					say("This one destroys things: answer it on its sheet")
+					return
+				}
 				if kind != "deny" && !v.whole[id] {
 					say("There's more to this than the card shows: review it in its tab")
 					return

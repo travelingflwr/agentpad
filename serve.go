@@ -548,6 +548,13 @@ type apiRequest struct {
 	ArmedAt   time.Time     `json:"armed_at"`
 	Deadline  time.Time     `json:"deadline"`
 	Subagent  bool          `json:"subagent,omitempty"`
+	// Danger marks a request that can destroy things. Allow takes a second,
+	// deliberate step: Confirm asks it, Act names the button ("Destroy 2"),
+	// and the bridge won't take Allow without confirm set.
+	Danger  bool   `json:"danger,omitempty"`
+	Act     string `json:"act,omitempty"`
+	Warning string `json:"warning,omitempty"`
+	Confirm string `json:"confirm,omitempty"`
 	// Truncated is set when Lines, Text or Prose leave something out. A
 	// request is sent whole whenever it reasonably can be; when it can't,
 	// the bridge won't take Allow for it, since you'd be allowing what you
@@ -714,6 +721,14 @@ func toAPIRequest(o openRequest) apiRequest {
 	}
 	sh := newSheet(req)
 	out.Title, out.Detail, out.Prose, out.Always = sh.title, sh.detail, clip(sh.prose, maxTextLen), sh.always
+	if sh.danger {
+		out.Danger, out.Act, out.Warning = true, sh.act, sh.warning
+		out.ArmedAt = o.opened.Add(dangerArmDelay)
+		c := *sh
+		c.buttons = append([]button{}, sh.buttons...)
+		c.confirm()
+		out.Confirm = c.warning
+	}
 	for _, l := range sh.code {
 		op := " "
 		switch l.kind {
@@ -1072,7 +1087,16 @@ func (s *server) handleAnswer(w http.ResponseWriter, r *http.Request, d device) 
 		reply(http.StatusTooEarly, "too_early", map[string]any{"error": "too early: look before you approve"})
 		return
 	}
-	if (in.Decision == "allow" || in.Decision == "always") && toAPIRequest(*open).Truncated {
+	api := toAPIRequest(*open)
+	if api.Danger && time.Now().Before(api.ArmedAt) {
+		reply(http.StatusTooEarly, "too_early", map[string]any{"error": "too early: this one destroys things, so read it first"})
+		return
+	}
+	if in.Decision == "allow" && api.Danger && !in.Confirm {
+		reply(http.StatusPreconditionRequired, "unconfirmed", map[string]any{"error": "this destroys things: confirm it, or answer it at the Mac", "confirm": api.Confirm})
+		return
+	}
+	if (in.Decision == "allow" || in.Decision == "always") && api.Truncated {
 		reply(http.StatusUnprocessableEntity, "too_long", map[string]any{"error": "this is too long to show here in full: answer it at the Mac, or deny it"})
 		return
 	}

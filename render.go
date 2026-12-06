@@ -28,6 +28,7 @@ func runRender(args []string) error {
 	ask := fs.Bool("ask", false, "the chat: with a permission request to answer")
 	command := fs.String("command", "", "bash: the command to draw instead of the demo one")
 	cwd := fs.String("cwd", "", "bash: the directory the command runs in")
+	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -55,7 +56,11 @@ func runRender(args []string) error {
 				req.Input, req.Cwd = in, *cwd
 			}
 		}
-		newSheet(req).draw(r, img, s.widthPt(), s.heightPt(), true, "")
+		sh := newSheet(req)
+		if *confirming && sh.danger {
+			sh.confirm()
+		}
+		sh.draw(r, img, s.widthPt(), s.heightPt(), true, "")
 	case "question", "multi":
 		req := demoQuestion(what == "multi")
 		qs := &questionSheet{req: req}

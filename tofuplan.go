@@ -114,8 +114,9 @@ type planJSON struct {
 
 // planSummary is a plan as the sheet shows it.
 type planSummary struct {
-	counts   string // "2 to add · 1 to replace"
-	destroys int    // destroyed or replaced
+	counts   string   // "2 to add · 1 to replace"
+	destroys int      // destroyed or replaced
+	gone     []string // their addresses
 	lines    []codeLine
 	err      error
 }
@@ -239,6 +240,11 @@ func summarise(p planJSON) planSummary {
 	}
 	var s planSummary
 	s.destroys = len(destroy.lines) + len(replace.lines)
+	for _, rc := range p.ResourceChanges {
+		if a := rc.Change.Actions; len(a) == 2 || has(a, "delete") {
+			s.gone = append(s.gone, rc.Address)
+		}
+	}
 	var counts []string
 	for _, g := range []group{create, update, replace, destroy} {
 		if n := len(g.lines); n > 0 {
@@ -342,6 +348,7 @@ func tofuSheet(sh *sheet, command, description, cwd string) bool {
 		ps := readPlan(tc, cwd)
 		if ps.err != nil {
 			careful("Apply a plan", "Run it", "The sheet couldn't read this plan, so read the command closely")
+			sh.sure = "a plan the sheet couldn't read"
 			sh.detail = ps.err.Error()
 			break
 		}
@@ -354,15 +361,20 @@ func tofuSheet(sh *sheet, command, description, cwd string) bool {
 			sh.act = fmt.Sprintf("Destroy %d", ps.destroys)
 			sh.title = fmt.Sprintf("Apply a plan · destroys %d", ps.destroys)
 			sh.warning = warnText("Read this closely before approving")
+			sh.sure = listOf(ps.gone)
 		}
 	case ok && tc.verb == "destroy":
 		careful("Destroy what Tofu made here", "Destroy all", "This destroys everything in this configuration")
+		sh.sure = "everything in this configuration"
 	case ok && tc.verb == "apply":
 		careful("Apply without a saved plan", "Run it", "There's no saved plan to show, so read the command closely")
+		sh.sure = "an apply with no saved plan"
 	case ok && tc.changesState():
 		careful("Change Tofu's state", "Run it", "This changes what Tofu tracks, so read the command closely")
+		sh.sure = "a change to what Tofu tracks"
 	case !ok && tofuChange.MatchString(command):
 		careful("Run a command that changes infrastructure", "Run it", "The sheet can't read this command, so read it closely")
+		sh.sure = "a command the sheet couldn't read"
 	default:
 		return false
 	}
@@ -411,4 +423,17 @@ func showsMore(in hookInput) bool {
 		return tc.changesState()
 	}
 	return tofuChange.MatchString(input.Command)
+}
+
+// listOf names up to two things and counts the rest: "a, b and 3 more".
+func listOf(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	}
+	return fmt.Sprintf("%s, %s and %d more", names[0], names[1], len(names)-2)
 }
