@@ -25,6 +25,14 @@ func TestParseTofu(t *testing.T) {
 		{"cd x && tofu apply p && rm y", false, "", ""},
 		{"tofu apply $(cat f)", false, "", ""},
 		{"echo tofu apply p", false, "", ""},
+		{"tofu apply -no-color done.tfplan 2>&1 | grep -E '^Apply|destroyed'", true, "apply", "done.tfplan"},
+		{"cd ~/x && tofu apply p 2>&1 | tail -n 5 | grep \"Apply\"", true, "apply", "p"},
+		{"tofu apply p 2>&1", true, "apply", "p"},
+		{"tofu apply p | grep x |sh", false, "", ""},
+		{"tofu apply p | sh", false, "", ""},
+		{"tofu apply p | grep x > out", false, "", ""},
+		{"tofu apply p | grep \"$(id)\"", false, "", ""},
+		{"tofu apply p | grep 'open", false, "", ""},
 	}
 	for _, c := range cases {
 		tc, ok := parseTofu(c.cmd)

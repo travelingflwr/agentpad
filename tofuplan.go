@@ -35,6 +35,51 @@ type tofuCommand struct {
 // parseTofu reads a simple tofu or terraform command line. Anything with
 // shell syntax in it (pipes, ;, &&, substitutions, redirections) isn't
 // simple, and gets the ordinary command sheet.
+// readOnlyFilters may take a tofu command's output: they only read it.
+var readOnlyFilters = map[string]bool{"grep": true, "egrep": true, "head": true, "tail": true}
+
+// trimFilters takes off what agents put after a command to trim its output,
+// `2>&1 | grep -E '^Apply|destroyed'` and the like, so the sheet can still
+// read the command. Only grep, head and tail, each a plain command (quoted
+// patterns welcome); anything more and it gives up.
+func trimFilters(cmd string) (string, bool) {
+	parts := strings.Split(cmd, " | ")
+	for _, p := range parts[1:] {
+		f := strings.Fields(p)
+		if len(f) == 0 || !readOnlyFilters[f[0]] || !plainArgs(p) {
+			return "", false
+		}
+	}
+	head := strings.TrimSpace(parts[0])
+	return strings.TrimSpace(strings.TrimSuffix(head, " 2>&1")), true
+}
+
+// plainArgs: no shell at work outside quotes, and no expansion inside them.
+func plainArgs(s string) bool {
+	var q rune
+	for _, c := range s {
+		switch {
+		case c == '\n':
+			return false
+		case q == '\'':
+			if c == '\'' {
+				q = 0
+			}
+		case q == '"':
+			if c == '"' {
+				q = 0
+			} else if strings.ContainsRune("$`\\", c) {
+				return false
+			}
+		case c == '\'' || c == '"':
+			q = c
+		case strings.ContainsRune(";&|$`<>()\\", c):
+			return false
+		}
+	}
+	return q == 0
+}
+
 func parseTofu(cmd string) (tofuCommand, bool) {
 	cmd = strings.TrimSpace(cmd)
 	// Agents often start with `cd DIR && `: allow exactly one of those.
@@ -52,7 +97,8 @@ func parseTofu(cmd string) (tofuCommand, bool) {
 		}
 		cd, cmd = d, strings.TrimSpace(after)
 	}
-	if cmd == "" || strings.ContainsAny(cmd, ";&|$`<>()\n\\'\"") {
+	cmd, ok := trimFilters(cmd)
+	if !ok || cmd == "" || strings.ContainsAny(cmd, ";&|$`<>()\n\\'\"") {
 		return tofuCommand{}, false
 	}
 	f := strings.Fields(cmd)
