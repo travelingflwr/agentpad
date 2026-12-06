@@ -244,9 +244,11 @@ func newSheet(req approvalRequest) *sheet {
 	}
 	switch req.Tool {
 	case "Bash":
-		sh.title = "Run a command"
-		sh.detail = str("description")
-		sh.code = plain(str("command"))
+		if !tofuSheet(sh, str("command"), str("description"), req.Cwd) {
+			sh.title = "Run a command"
+			sh.detail = str("description")
+			sh.code = plain(str("command"))
+		}
 	case "Edit":
 		sh.title = "Edit " + filepath.Base(str("file_path"))
 		sh.detail = rel(str("file_path"))
@@ -307,6 +309,9 @@ func newSheet(req approvalRequest) *sheet {
 		sh.title += " (subagent)"
 	}
 	sh.always = alwaysSummary(req.Suggestions, req.Cwd)
+	if tc, ok := parseTofu(str("command")); ok && req.Tool == "Bash" && tc.changesState() {
+		sh.always = "" // never pre-approve changing real things
+	}
 	sh.buttons = []button{{decision: "allow", label: "Allow", key: "y", primary: true}}
 	if sh.always != "" {
 		sh.buttons = append(sh.buttons, button{decision: "always", label: "Always allow", key: "a"})

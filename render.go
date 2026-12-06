@@ -26,6 +26,8 @@ func runRender(args []string) error {
 	transcript := fs.String("transcript", "", "the chat: the Claude Code transcript to draw")
 	input := fs.String("input", "", "the chat: what's typed in the composer")
 	ask := fs.Bool("ask", false, "the chat: with a permission request to answer")
+	command := fs.String("command", "", "bash: the command to draw instead of the demo one")
+	cwd := fs.String("cwd", "", "bash: the directory the command runs in")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -48,6 +50,10 @@ func runRender(args []string) error {
 		req := demoEdit()
 		if what == "bash" {
 			req = demoBash()
+			if *command != "" {
+				in, _ := json.Marshal(map[string]string{"command": *command, "description": "Apply the plan"})
+				req.Input, req.Cwd = in, *cwd
+			}
 		}
 		newSheet(req).draw(r, img, s.widthPt(), s.heightPt(), true, "")
 	case "question", "multi":

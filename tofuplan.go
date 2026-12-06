@@ -1,0 +1,319 @@
+package main
+
+// A Tofu (or Terraform) apply of a saved plan gets a sheet that shows the
+// plan itself: what will be created, changed, replaced and destroyed. The
+// sheet reads the plan file with `tofu show -json`, so what you approve
+// comes from the plan, not from the agent's description of it, and
+// `tofu apply PLANFILE` applies exactly that plan (or refuses, if the
+// world moved on since it was made).
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// tofuCommand is a command line that runs tofu or terraform.
+type tofuCommand struct {
+	bin      string // as written: tofu, terraform or a path to one
+	chdir    string // -chdir=DIR, if given
+	verb     string // apply, destroy, plan, ...
+	planfile string // apply's one argument, if it has one
+}
+
+// parseTofu reads a simple tofu or terraform command line. Anything with
+// shell syntax in it (pipes, ;, &&, substitutions, redirections) isn't
+// simple, and gets the ordinary command sheet.
+func parseTofu(cmd string) (tofuCommand, bool) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" || strings.ContainsAny(cmd, ";&|$`<>()\n\\'\"") {
+		return tofuCommand{}, false
+	}
+	f := strings.Fields(cmd)
+	tc := tofuCommand{bin: f[0]}
+	if b := filepath.Base(f[0]); b != "tofu" && b != "terraform" {
+		return tofuCommand{}, false
+	}
+	i := 1
+	for ; i < len(f) && strings.HasPrefix(f[i], "-"); i++ {
+		if d, ok := strings.CutPrefix(f[i], "-chdir="); ok {
+			tc.chdir = d
+		}
+	}
+	if i == len(f) {
+		return tofuCommand{}, false
+	}
+	tc.verb = f[i]
+	var args []string
+	for _, a := range f[i+1:] {
+		if !strings.HasPrefix(a, "-") {
+			args = append(args, a)
+		}
+	}
+	if tc.verb == "apply" && len(args) == 1 {
+		tc.planfile = args[0]
+	}
+	return tc, true
+}
+
+// changesState is whether the command can change real things, so the
+// sheet never offers to always allow it.
+func (tc tofuCommand) changesState() bool {
+	switch tc.verb {
+	case "apply", "destroy", "import", "taint", "untaint", "state", "force-unlock":
+		return true
+	}
+	return false
+}
+
+type planChange struct {
+	Address string `json:"address"`
+	Mode    string `json:"mode"`
+	Change  struct {
+		Actions      []string        `json:"actions"`
+		Before       json.RawMessage `json:"before"`
+		After        json.RawMessage `json:"after"`
+		AfterUnknown json.RawMessage `json:"after_unknown"`
+		ReplacePaths [][]any         `json:"replace_paths"`
+	} `json:"change"`
+}
+
+type planJSON struct {
+	Errored         bool         `json:"errored"`
+	ResourceChanges []planChange `json:"resource_changes"`
+	OutputChanges   map[string]struct {
+		Actions []string `json:"actions"`
+	} `json:"output_changes"`
+}
+
+// planSummary is a plan as the sheet shows it.
+type planSummary struct {
+	counts string // "2 to add · 1 to replace"
+	lines  []codeLine
+	err    error
+}
+
+var planCache struct {
+	sync.Mutex
+	m map[string]planSummary
+}
+
+// readPlan summarises the plan file a tofu apply will use. The serve
+// bridge asks often, so results are kept per file and modification time.
+func readPlan(tc tofuCommand, cwd string) planSummary {
+	dir := cwd
+	if tc.chdir != "" {
+		dir = tc.chdir
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(cwd, dir)
+		}
+	}
+	path := tc.planfile
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return planSummary{err: fmt.Errorf("no plan file at %s", path)}
+	}
+	key := fmt.Sprintf("%s|%d|%d", path, fi.ModTime().UnixNano(), fi.Size())
+	planCache.Lock()
+	if s, ok := planCache.m[key]; ok {
+		planCache.Unlock()
+		return s
+	}
+	planCache.Unlock()
+
+	s := showPlan(tc, dir, path)
+	planCache.Lock()
+	if planCache.m == nil {
+		planCache.m = map[string]planSummary{}
+	}
+	planCache.m[key] = s
+	planCache.Unlock()
+	return s
+}
+
+func showPlan(tc tofuCommand, dir, path string) planSummary {
+	bin, err := exec.LookPath(tc.bin)
+	if err != nil {
+		return planSummary{err: fmt.Errorf("%s isn't installed here", tc.bin)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "show", "-json", "-no-color", path)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		msg := err.Error()
+		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+			msg = strings.TrimSpace(string(ee.Stderr))
+		}
+		return planSummary{err: fmt.Errorf("couldn't read the plan: %s", firstLine(msg))}
+	}
+	var p planJSON
+	if err := json.Unmarshal(out, &p); err != nil {
+		return planSummary{err: fmt.Errorf("couldn't read the plan: %v", err)}
+	}
+	return summarise(p)
+}
+
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(strings.Trim(l, "│╷╵ ")); l != "" {
+			return l
+		}
+	}
+	return s
+}
+
+// summarise lists the changes, the destructive ones first.
+func summarise(p planJSON) planSummary {
+	type group struct {
+		name  string
+		kind  lineKind
+		lines []string
+	}
+	var destroy, replace, update, create, read group
+	destroy = group{name: "to destroy", kind: lnDel}
+	replace = group{name: "to replace", kind: lnDel}
+	update = group{name: "to change", kind: lnPlain}
+	create = group{name: "to add", kind: lnAdd}
+	read = group{name: "to read", kind: lnNote}
+	for _, rc := range p.ResourceChanges {
+		a := rc.Change.Actions
+		switch {
+		case len(a) == 2: // delete then create, or the other way round
+			why := ""
+			if ps := pathNames(rc.Change.ReplacePaths); ps != "" {
+				why = " (" + ps + " changed)"
+			}
+			replace.lines = append(replace.lines, "replace "+rc.Address+why)
+		case has(a, "delete"):
+			destroy.lines = append(destroy.lines, "destroy "+rc.Address)
+		case has(a, "update"):
+			what := ""
+			if ks := changedKeys(rc.Change.Before, rc.Change.After, rc.Change.AfterUnknown); ks != "" {
+				what = ": " + ks
+			}
+			update.lines = append(update.lines, "~ change "+rc.Address+what)
+		case has(a, "create"):
+			create.lines = append(create.lines, "add "+rc.Address)
+		case has(a, "read"):
+			read.lines = append(read.lines, "read "+rc.Address)
+		}
+	}
+	var s planSummary
+	var counts []string
+	for _, g := range []group{create, update, replace, destroy} {
+		if n := len(g.lines); n > 0 {
+			counts = append(counts, fmt.Sprintf("%d %s", n, g.name))
+		}
+	}
+	for _, g := range []group{destroy, replace, update, create, read} {
+		for _, l := range g.lines {
+			s.lines = append(s.lines, codeLine{g.kind, l})
+		}
+	}
+	var outs []string
+	for name, oc := range p.OutputChanges {
+		if !has(oc.Actions, "no-op") {
+			outs = append(outs, name)
+		}
+	}
+	sort.Strings(outs)
+	if len(outs) > 0 {
+		s.lines = append(s.lines, codeLine{lnNote, "outputs: " + strings.Join(outs, ", ")})
+	}
+	switch {
+	case p.Errored:
+		s.err = fmt.Errorf("the plan has errors and can't be applied")
+	case len(counts) == 0 && len(outs) == 0:
+		s.counts = "No changes"
+	case len(counts) == 0:
+		s.counts = "Only outputs change"
+	default:
+		s.counts = strings.Join(counts, " · ")
+	}
+	return s
+}
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// pathNames turns replace_paths ([["layout"], ["tags", "a"]]) into
+// "layout, tags".
+func pathNames(paths [][]any) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range paths {
+		if len(p) == 0 {
+			continue
+		}
+		if k, ok := p[0].(string); ok && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// changedKeys names the top-level attributes an update changes, at most
+// three of them.
+func changedKeys(before, after, unknown json.RawMessage) string {
+	var b, a, u map[string]any
+	json.Unmarshal(before, &b)
+	json.Unmarshal(after, &a)
+	json.Unmarshal(unknown, &u)
+	var keys []string
+	for k, v := range a {
+		if !reflect.DeepEqual(b[k], v) {
+			keys = append(keys, k)
+		}
+	}
+	for k, v := range u {
+		if v == true && !has(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	if len(keys) > 3 {
+		keys = append(keys[:3], fmt.Sprintf("+%d more", len(keys)-3))
+	}
+	return strings.Join(keys, ", ")
+}
+
+// tofuSheet fills in the sheet for a tofu or terraform command. It
+// reports false when the command isn't one, and the ordinary command
+// sheet should be used.
+func tofuSheet(sh *sheet, command, description, cwd string) bool {
+	tc, ok := parseTofu(command)
+	if !ok || tc.verb != "apply" || tc.planfile == "" {
+		return false
+	}
+	sh.title = "Apply a plan"
+	ps := readPlan(tc, cwd)
+	if ps.err != nil {
+		sh.detail = ps.err.Error()
+		sh.code = []codeLine{{lnPlain, command}}
+	} else {
+		sh.detail = ps.counts + " · " + filepath.Base(tc.planfile)
+		sh.code = append(append([]codeLine{}, ps.lines...), codeLine{lnNote, command})
+	}
+	sh.prose = description
+	return true
+}
