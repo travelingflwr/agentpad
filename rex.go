@@ -80,7 +80,7 @@ func rexAPI(server, method string, args any, out any) error {
 // rather than the Rex server's.
 func paneCommand(argv ...string) []string {
 	cmd := []string{"/usr/bin/env"}
-	for _, k := range []string{"PATH", "HOME", "LANG", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "AGENTPAD_SCALE", "AGENTPAD_THEME"} {
+	for _, k := range []string{"PATH", "HOME", "LANG", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "AGENTPAD_SCALE", "AGENTPAD_THEME", "AGENTPAD_SURFACES"} {
 		if v, ok := os.LookupEnv(k); ok {
 			cmd = append(cmd, k+"="+v)
 		}

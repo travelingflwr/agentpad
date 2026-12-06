@@ -94,12 +94,25 @@ func requestSurface(r apiRequest) surfaceDoc {
 		part("prose", map[string]any{"component": "Text", "tone": "muted", "text": path("/prose")})
 	}
 
+	// What isn't shown in full can't be allowed: say so, and offer only Deny.
+	answers := []string{"allow", "deny"}
+	if r.Always != "" && !r.Danger {
+		answers = []string{"allow", "always", "deny"}
+	}
+	if r.Truncated {
+		answers = []string{"deny"}
+		part("cut", map[string]any{"component": "Notice", "tone": "warning",
+			"text": "This is too long to show here in full: answer it at the Mac, or deny it."})
+	}
 	add(map[string]any{"id": "root", "component": "Column", "justify": "spaceBetween", "children": []string{"head", "answers"}})
 	add(map[string]any{"id": "head", "component": "Column", "children": head})
-	add(map[string]any{"id": "answers", "component": "Row", "children": []string{"allow", "deny"}})
+	add(map[string]any{"id": "answers", "component": "Row", "children": answers})
 	add(map[string]any{"id": "allow", "component": "Button", "variant": "primary", "tone": tone, "key": "y",
 		"child": "allow-label", "action": map[string]any{"event": map[string]string{"name": "allow"}}})
 	add(map[string]any{"id": "allow-label", "component": "Text", "text": path("/act")})
+	add(map[string]any{"id": "always", "component": "Button", "key": "a",
+		"child": "always-label", "action": map[string]any{"event": map[string]string{"name": "always"}}})
+	add(map[string]any{"id": "always-label", "component": "Text", "text": "Always"})
 	add(map[string]any{"id": "deny", "component": "Button", "tone": tone, "key": "n",
 		"child": "deny-label", "action": map[string]any{"event": map[string]string{"name": "deny"}}})
 	add(map[string]any{"id": "deny-label", "component": "Text", "text": "Deny"})
@@ -113,13 +126,23 @@ func requestSurface(r apiRequest) surfaceDoc {
 		}
 		allow.Confirm = &surfaceConfirm{Ask: ask, Label: "Yes, " + strings.ToLower(act), Key: "d", ArmAfter: armAfter(confirmDelay.Milliseconds())}
 	}
+	actions := map[string]surfaceAction{"allow": allow, "deny": {Label: "Deny", Answer: "deny"}}
+	if r.Always != "" && !r.Danger {
+		data["always"] = r.Always
+		actions["always"] = surfaceAction{Label: "Always", Answer: "always", ArmAfter: allow.ArmAfter,
+			Confirm: &surfaceConfirm{Ask: "Always allow " + r.Always + "? Claude won't ask again for this.", Label: "Yes, always", Key: "a", ArmAfter: "0.6s"}}
+	}
+	if r.Truncated {
+		delete(actions, "allow")
+		delete(actions, "always")
+	}
 	return surfaceDoc{
 		Surface: 2, ID: "agentpad-request-" + r.ID, Title: r.Title,
 		Why:     "An agent is waiting for your answer.",
 		MadeBy:  map[string]string{"agent": "agentpad"},
 		Data:    data,
 		View:    surfaceView{CatalogID: "live-surfaces/1", Compact: comps},
-		Actions: map[string]surfaceAction{"allow": allow, "deny": {Label: "Deny", Answer: "deny", Enter: false}},
+		Actions: actions,
 	}
 }
 

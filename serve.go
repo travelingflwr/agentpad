@@ -562,6 +562,9 @@ type apiRequest struct {
 	// the bridge won't take Allow for it, since you'd be allowing what you
 	// weren't shown. Deny still works.
 	Truncated bool `json:"truncated,omitempty"`
+	// Surface is the same request as a live surface (catalog live-surfaces/1),
+	// for a client that draws surfaces instead of its own request card.
+	Surface *surfaceDoc `json:"surface,omitempty"`
 }
 
 const (
@@ -756,6 +759,8 @@ func toAPIRequest(o openRequest) apiRequest {
 	if out.Prose != sh.prose {
 		out.Truncated = true
 	}
+	doc := requestSurface(out)
+	out.Surface = &doc
 	return out
 }
 

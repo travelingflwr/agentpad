@@ -175,6 +175,7 @@ Claude: `agentpad install --settings try.json`, then `claude --settings try.json
 | `AGENTPAD_QUESTIONS=off` | keep Claude's questions in the terminal |
 | `AGENTPAD_ALWAYS_FLOAT=1` | float the sheet even over the agent's own pane |
 | `AGENTPAD_THEME=light` or `dark` | fixed colors instead of following Rex |
+| `AGENTPAD_SURFACES=on` | experimental: draw approval sheets from their live surface (catalog `live-surfaces/1`); anything it can't show whole falls back to the classic sheet |
 
 ## Credits
 

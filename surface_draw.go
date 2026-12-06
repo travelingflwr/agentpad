@@ -27,6 +27,15 @@ type surfaceDrawing struct {
 	confirming string
 	asleep     map[string]bool
 	dim        bool
+	// gone says why the surface is closing on its own; its buttons give way
+	// to it. hits are where the last drawing put each button, for clicks.
+	gone string
+	hits []surfaceHit
+}
+
+type surfaceHit struct {
+	action         string
+	x0, y0, x1, y1 float64
 }
 
 func loadSurfaceDrawing(raw []byte) (*surfaceDrawing, error) {
@@ -177,6 +186,14 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 		return y - top
 	case "Row":
 		kids := children(c)
+		if s.gone != "" && s.holdsAny(id) {
+			if img != nil {
+				r.fillRoundRect(img, x, y, x+w, y+buttonH, buttonH/2, r.tinted(r.pal.text, 0.07))
+				tw := r.width(r.clean(s.gone, true), 13, true)
+				r.text(img, s.gone, x+w/2-tw/2, y+buttonH/2+4.5, 13, true, r.pal.gray, 0)
+			}
+			return buttonH
+		}
 		widths := make([]float64, len(kids))
 		total, rowH := 0.0, 0.0
 		for i, k := range kids {
@@ -263,6 +280,7 @@ func (s *surfaceDrawing) button(r *renderer, img *image.RGBA, c map[string]any, 
 	if s.asleep[s.actionOf(c)] {
 		fade = 0.45
 	}
+	s.hits = append(s.hits, surfaceHit{s.actionOf(c), x, y, x + w, y + buttonH})
 	label, key := s.buttonLabel(c)
 	t := tone(c)
 	bg, fg := r.tinted(r.pal.text, 0.09*fade), premulOr(r, toneColor(r, t), fade)
@@ -313,9 +331,20 @@ func (s *surfaceDrawing) notice(r *renderer, img *image.RGBA, words, t string, b
 func (s *surfaceDrawing) ask(r *renderer, img *image.RGBA, id string, x, y, w float64) float64 {
 	h := s.askH(r, id, w)
 	if h > 0 && img != nil {
-		s.notice(r, img, s.actions[s.confirming].Confirm.Ask, "error", true, x, y, w)
+		s.notice(r, img, s.actions[s.confirming].Confirm.Ask, s.askTone(), true, x, y, w)
 	}
 	return h
+}
+
+// askTone is the question's tone: the button's own when it warns (a red
+// Destroy asks in red), amber otherwise.
+func (s *surfaceDrawing) askTone() string {
+	for _, c := range s.comps {
+		if c["component"] == "Button" && s.actionOf(c) == s.confirming && tone(c) == "error" {
+			return "error"
+		}
+	}
+	return "warning"
 }
 
 func (s *surfaceDrawing) askH(r *renderer, id string, w float64) float64 {
@@ -338,6 +367,16 @@ func (s *surfaceDrawing) holds(id, action string, depth int) bool {
 	}
 	for _, k := range children(c) {
 		if s.holds(k, action, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsAny is whether a Row holds any button with an action.
+func (s *surfaceDrawing) holdsAny(id string) bool {
+	for name := range s.actions {
+		if s.holds(id, name, 0) {
 			return true
 		}
 	}
@@ -393,7 +432,13 @@ func (s *surfaceDrawing) diff(r *renderer, img *image.RGBA, v any, x, y, w float
 	return boxH
 }
 
+// naturalH is the height the surface needs at width w, padding included.
+func (s *surfaceDrawing) naturalH(r *renderer, w float64) float64 {
+	return s.lay(r, nil, "root", sheetPad, sheetPad, w-2*sheetPad, 0, 0) + 2*sheetPad
+}
+
 // draw lays the whole surface into the image.
 func (s *surfaceDrawing) draw(r *renderer, img *image.RGBA, w, h float64) {
+	s.hits = s.hits[:0]
 	s.lay(r, img, "root", sheetPad, sheetPad, w-2*sheetPad, h-2*sheetPad, 0)
 }

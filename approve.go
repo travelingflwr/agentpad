@@ -67,6 +67,12 @@ func runApprove(args []string) error {
 	}
 	defer done()
 
+	if surfacesOn() {
+		if handled, err := runSurfaceSheet(s, req, resPath, answer); handled {
+			return err
+		}
+	}
+
 	sheet := newSheet(req)
 	opened := time.Now()
 	armed := false

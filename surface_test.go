@@ -47,3 +47,29 @@ func TestSurfaceDrawing(t *testing.T) {
 		t.Error("an unknown kind should be refused when the document is read")
 	}
 }
+
+func TestSurfaceAlwaysAndTooLong(t *testing.T) {
+	doc := requestSurface(apiRequest{ID: "a", Title: "Run a command", Text: "ls", Always: "ls in this folder"})
+	if a, ok := doc.Actions["always"]; !ok || a.Confirm == nil || a.Answer != "always" {
+		t.Errorf("Always should be offered, and asked twice: %+v", doc.Actions)
+	}
+	cut := requestSurface(apiRequest{ID: "b", Title: "Run a command", Text: "ls", Always: "ls", Truncated: true})
+	if _, ok := cut.Actions["allow"]; ok {
+		t.Error("what isn't shown whole can't be allowed")
+	}
+	if _, ok := cut.Actions["always"]; ok {
+		t.Error("nor always allowed")
+	}
+	raw, _ := json.Marshal(doc)
+	sd, err := loadSurfaceDrawing(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sd.keyAction('y') != "allow" || sd.keyAction('N') != "deny" || sd.keyAction(keyEnter) != "allow" {
+		t.Error("keys should press their buttons, and Enter allow")
+	}
+	sd.confirming = "always"
+	if sd.keyAction(keyEnter) != "" {
+		t.Error("Enter shouldn't answer an are-you-sure")
+	}
+}
