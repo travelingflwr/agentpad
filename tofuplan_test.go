@@ -99,3 +99,17 @@ func TestCarefulSheets(t *testing.T) {
 		}
 	}
 }
+
+func TestShowsMore(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"cd x && tofu apply p.tfplan": true,
+		"tofu destroy":                true,
+		"tofu plan -out=p":            false,
+		"ls -la":                      false,
+	} {
+		in := hookInput{ToolName: "Bash", ToolInput: []byte(`{"command":` + strconvQuote(cmd) + `}`)}
+		if showsMore(in) != want {
+			t.Errorf("%q: want %v", cmd, want)
+		}
+	}
+}

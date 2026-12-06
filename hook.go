@@ -160,8 +160,9 @@ func floatSheet(in hookInput, label string) (approvalResult, bool) {
 		}
 	} else if target == own {
 		// Watching this very pane? Its own prompt is right there.
+		// Except for tofu: the sheet shows the plan, which the prompt can't.
 		if v, err := viewSession("", own); err == nil && v.focusedBlock() == block && contains(watched, own) &&
-			os.Getenv("AGENTPAD_ALWAYS_FLOAT") == "" {
+			os.Getenv("AGENTPAD_ALWAYS_FLOAT") == "" && !showsMore(in) {
 			return remoteOnly(in, label)
 		}
 	} else if v, err := viewSession("", own); err == nil {

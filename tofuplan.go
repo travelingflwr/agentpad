@@ -395,3 +395,20 @@ func firstName() string {
 	}
 	return ""
 }
+
+// showsMore is whether the sheet shows something Claude Code's own prompt
+// doesn't: a tofu or terraform command that changes things gets the plan or
+// a warning, so it floats even over the agent's own pane.
+func showsMore(in hookInput) bool {
+	if in.ToolName != "Bash" {
+		return false
+	}
+	var input struct {
+		Command string `json:"command"`
+	}
+	json.Unmarshal(in.ToolInput, &input)
+	if tc, ok := parseTofu(input.Command); ok {
+		return tc.changesState()
+	}
+	return tofuChange.MatchString(input.Command)
+}
