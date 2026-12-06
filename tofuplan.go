@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 // tofuCommand is a command line that runs tofu or terraform.
 type tofuCommand struct {
 	bin      string // as written: tofu, terraform or a path to one
+	cd       string // a leading `cd DIR &&`, if there was one
 	chdir    string // -chdir=DIR, if given
 	verb     string // apply, destroy, plan, ...
 	planfile string // apply's one argument, if it has one
@@ -35,11 +37,26 @@ type tofuCommand struct {
 // simple, and gets the ordinary command sheet.
 func parseTofu(cmd string) (tofuCommand, bool) {
 	cmd = strings.TrimSpace(cmd)
+	// Agents often start with `cd DIR && `: allow exactly one of those.
+	cd := ""
+	if rest, ok := strings.CutPrefix(cmd, "cd "); ok {
+		d, after, found := strings.Cut(rest, "&&")
+		d = strings.TrimSpace(d)
+		if !found || d == "" || strings.ContainsAny(d, " \t") {
+			return tofuCommand{}, false
+		}
+		if strings.HasPrefix(d, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				d = filepath.Join(home, d[2:])
+			}
+		}
+		cd, cmd = d, strings.TrimSpace(after)
+	}
 	if cmd == "" || strings.ContainsAny(cmd, ";&|$`<>()\n\\'\"") {
 		return tofuCommand{}, false
 	}
 	f := strings.Fields(cmd)
-	tc := tofuCommand{bin: f[0]}
+	tc := tofuCommand{bin: f[0], cd: cd}
 	if b := filepath.Base(f[0]); b != "tofu" && b != "terraform" {
 		return tofuCommand{}, false
 	}
@@ -112,10 +129,17 @@ var planCache struct {
 // bridge asks often, so results are kept per file and modification time.
 func readPlan(tc tofuCommand, cwd string) planSummary {
 	dir := cwd
-	if tc.chdir != "" {
-		dir = tc.chdir
+	if tc.cd != "" {
+		dir = tc.cd
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(cwd, dir)
+		}
+	}
+	if tc.chdir != "" {
+		base := dir
+		dir = tc.chdir
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(base, dir)
 		}
 	}
 	path := tc.planfile
@@ -300,37 +324,62 @@ func changedKeys(before, after, unknown json.RawMessage) string {
 	return strings.Join(keys, ", ")
 }
 
-// tofuSheet fills in the sheet for a tofu or terraform command. It
-// reports false when the command isn't one, and the ordinary command
-// sheet should be used.
+// tofuSheet fills in the sheet for a command that runs tofu or terraform.
+// It reports false when the command doesn't, and the ordinary command
+// sheet should be used. Anything that could change real things and can't
+// be read as a plan gets more caution, not less.
 func tofuSheet(sh *sheet, command, description, cwd string) bool {
 	tc, ok := parseTofu(command)
-	if !ok || tc.verb != "apply" || tc.planfile == "" {
-		return false
-	}
-	sh.title = "Apply a plan"
-	ps := readPlan(tc, cwd)
-	if ps.err != nil {
-		sh.detail = ps.err.Error()
+	careful := func(title, act, why string) {
+		sh.title, sh.act, sh.danger = title, act, true
+		sh.warning = warnText(why)
+		sh.detail = ""
 		sh.code = []codeLine{{lnPlain, command}}
-	} else {
+	}
+	switch {
+	case ok && tc.verb == "apply" && tc.planfile != "":
+		sh.title = "Apply a plan"
+		ps := readPlan(tc, cwd)
+		if ps.err != nil {
+			careful("Apply a plan", "Run it", "The sheet couldn't read this plan, so read the command closely")
+			sh.detail = ps.err.Error()
+			break
+		}
 		sh.detail = ps.counts + " · " + filepath.Base(tc.planfile)
 		sh.code = append(append([]codeLine{}, ps.lines...), codeLine{lnNote, command})
 		if ps.destroys > 0 {
 			// Destroying things is where a habit of tapping Allow does harm,
-			// so this sheet looks and acts differently: a red, named button
-			// that arms slowly, and a warning that flashes while it does.
-			sh.destroys = ps.destroys
+			// so this sheet looks and acts differently.
+			sh.danger = true
+			sh.act = fmt.Sprintf("Destroy %d", ps.destroys)
 			sh.title = fmt.Sprintf("Apply a plan · destroys %d", ps.destroys)
-			sh.warning = "Read this closely before approving"
-			if n := firstName(); n != "" {
-				sh.warning += ", " + n
-			}
-			sh.warning += "."
+			sh.warning = warnText("Read this closely before approving")
 		}
+	case ok && tc.verb == "destroy":
+		careful("Destroy what Tofu made here", "Destroy all", "This destroys everything in this configuration")
+	case ok && tc.verb == "apply":
+		careful("Apply without a saved plan", "Run it", "There's no saved plan to show, so read the command closely")
+	case ok && tc.changesState():
+		careful("Change Tofu's state", "Run it", "This changes what Tofu tracks, so read the command closely")
+	case !ok && tofuChange.MatchString(command):
+		careful("Run a command that changes infrastructure", "Run it", "The sheet can't read this command, so read it closely")
+	default:
+		return false
 	}
 	sh.prose = description
 	return true
+}
+
+// tofuChange finds tofu or terraform changing things anywhere in a command
+// the sheet can't read.
+var tofuChange = regexp.MustCompile(`\b(tofu|terraform)\b[^;&|\n]*\b(apply|destroy|import|state|taint|force-unlock)\b`)
+
+// warnText addresses the warning to the person, when we know their name.
+func warnText(s string) string {
+	if n := firstName(); n != "" {
+		s += ", " + n
+	}
+	return s + "."
 }
 
 // firstName is who the warning speaks to: AGENTPAD_NAME, or the first word

@@ -108,7 +108,7 @@ func runApprove(args []string) error {
 				continue
 			}
 			delay := armDelay
-			if sheet.destroys > 0 {
+			if sheet.danger {
 				delay = dangerArmDelay
 			}
 			if !armed && now.Sub(opened) >= delay {
@@ -186,7 +186,7 @@ func runApprove(args []string) error {
 			} else if ev.key.mods&^modShift == 0 {
 				for _, b := range sheet.buttons {
 					if ev.key.code == rune(b.key[0]) || ev.key.code == rune(strings.ToUpper(b.key)[0]) ||
-						b.primary && ev.key.code == keyEnter && sheet.destroys == 0 {
+						b.primary && ev.key.code == keyEnter && !sheet.danger {
 						decision = b.decision
 					}
 				}
@@ -230,9 +230,10 @@ type sheet struct {
 	always  string // what Always allow adds, or "" for no such option
 	buttons []button
 
-	destroys int    // a plan that destroys this many things
-	warning  string // shown in a red band under the title
-	flash    bool   // the band's bright phase
+	danger  bool   // slow to arm, red, no Enter: it can destroy things
+	act     string // the primary button's label when it isn't Allow
+	warning string // shown in a red band under the title
+	flash   bool   // the band's bright phase
 
 	// When the code is longer than the sheet, it scrolls. Allow waits until
 	// the last line has been on screen: you can't allow what you haven't
@@ -334,13 +335,16 @@ func newSheet(req approvalRequest) *sheet {
 	if tc, ok := parseTofu(str("command")); ok && req.Tool == "Bash" && tc.changesState() {
 		sh.always = "" // never pre-approve changing real things
 	}
+	if sh.danger {
+		sh.always = ""
+	}
 	sh.buttons = []button{{decision: "allow", label: "Allow", key: "y", primary: true}}
 	if sh.always != "" {
 		sh.buttons = append(sh.buttons, button{decision: "always", label: "Always allow", key: "a"})
 	}
 	sh.buttons = append(sh.buttons, button{decision: "deny", label: "Deny", key: "n"})
-	if sh.destroys > 0 {
-		sh.buttons[0].label = fmt.Sprintf("Destroy %d", sh.destroys)
+	if sh.act != "" {
+		sh.buttons[0].label = sh.act
 	}
 	return sh
 }
@@ -661,7 +665,7 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 		bg, fg := r.tinted(r.pal.text, 0.09*fade), premulOr(r, r.pal.text, fade)
 		if b.primary {
 			bg, fg = r.tinted(r.pal.accent, fade), white
-			if sh.destroys > 0 {
+			if sh.danger {
 				bg, fg = r.tinted(r.red(), fade), rgb(255, 255, 255)
 			}
 		}
@@ -689,11 +693,11 @@ func (sh *sheet) draw(r *renderer, img *image.RGBA, w, h float64, armed bool, go
 	hint := "Esc answers in the terminal instead"
 	if !armed {
 		hint = "Getting ready…"
-		if sh.destroys > 0 {
-			hint = "Take a moment: this plan destroys things"
+		if sh.danger {
+			hint = "Take a moment: read it closely"
 		}
-	} else if sh.destroys > 0 && !sh.unseen() {
-		hint = "Enter won't approve this one: press y or click Destroy"
+	} else if sh.danger && !sh.unseen() {
+		hint = "Enter won't approve this one: press y or click " + sh.buttons[0].label
 	} else if sh.unseen() {
 		hint = "Space shows the rest; you can allow once you've seen it all"
 	}

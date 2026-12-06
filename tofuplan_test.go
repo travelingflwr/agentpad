@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 )
+
+var strconvQuote = strconv.Quote
 
 func TestParseTofu(t *testing.T) {
 	cases := []struct {
@@ -17,6 +20,9 @@ func TestParseTofu(t *testing.T) {
 		{"/opt/homebrew/bin/tofu apply", true, "apply", ""},
 		{"tofu destroy -auto-approve", true, "destroy", ""},
 		{"tofu apply plan.tfplan && rm -rf x", false, "", ""},
+		{"cd ~/x && tofu apply destroy.tfplan", true, "apply", "destroy.tfplan"},
+		{"cd a b && tofu apply p", false, "", ""},
+		{"cd x && tofu apply p && rm y", false, "", ""},
 		{"tofu apply $(cat f)", false, "", ""},
 		{"echo tofu apply p", false, "", ""},
 	}
@@ -60,6 +66,36 @@ func TestSummarise(t *testing.T) {
 	for i := range want {
 		if s.lines[i] != want[i] {
 			t.Errorf("line %d: %+v, want %+v", i, s.lines[i], want[i])
+		}
+	}
+}
+
+func TestCarefulSheets(t *testing.T) {
+	for _, c := range []struct {
+		cmd    string
+		sheet  bool
+		danger bool
+	}{
+		{"tofu destroy -auto-approve", true, true},
+		{"tofu apply", true, true},
+		{"tofu apply plan.tfplan; echo done", true, true},
+		{"FOO=1 terraform apply -auto-approve", true, true},
+		{"tofu plan -out=p", false, false},
+		{"ls", false, false},
+	} {
+		sh := &sheet{}
+		got := tofuSheet(sh, c.cmd, "", t.TempDir())
+		if got != c.sheet || sh.danger != c.danger {
+			t.Errorf("%q: sheet %v danger %v", c.cmd, got, sh.danger)
+		}
+		if c.danger && newSheet(approvalRequest{Tool: "Bash", Cwd: t.TempDir(),
+			Input:       []byte(`{"command":` + strconvQuote(c.cmd) + `}`),
+			Suggestions: []byte(`[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"tofu:*"}],"behavior":"allow","destination":"localSettings"}]`),
+		}).always != "" {
+			t.Errorf("%q: offers Always allow", c.cmd)
+		}
+		if false {
+			t.Errorf("%q: sheet %v danger %v", c.cmd, got, sh.danger)
 		}
 	}
 }
