@@ -98,6 +98,9 @@ func runSurfaceSheet(s *screen, req approvalRequest, resPath string, answer func
 			draw()
 			return false
 		}
+		if a.Answer == "" { // an event, not an answer: nothing for a sheet to do
+			return false
+		}
 		answer(a.Answer, "")
 		return true
 	}

@@ -39,7 +39,7 @@ type surfaceView struct {
 // ArmAfter and Confirm: they're rules about the answer, not about looks.
 type surfaceAction struct {
 	Label    string          `json:"label"`
-	Answer   string          `json:"answer"`             // allow, deny
+	Answer   string          `json:"answer,omitempty"`   // allow, deny; none: an event for the host, and the surface stays
 	ArmAfter string          `json:"armAfter,omitempty"` // the button sleeps this long first
 	Confirm  *surfaceConfirm `json:"confirm,omitempty"`  // ask once more before it counts
 	Enter    bool            `json:"enter,omitempty"`    // Enter may press it

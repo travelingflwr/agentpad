@@ -22,7 +22,7 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 			continue
 		}
 		counts[a.State]++
-		tone, state := "muted", "Idle: your move"
+		tone, state := "muted", "Idle"
 		switch {
 		case a.NeedsYou || a.State == stWaiting:
 			tone, state = "attention", "Needs you"
@@ -45,10 +45,12 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 		if a.Branch != "" {
 			project += " · " + a.Branch
 		}
-		agents = append(agents, map[string]any{
-			"project": project, "tone": tone, "state": strings.TrimSuffix(state+" · "+agoText(now, a.Updated), " · "),
-			"doing": oneLine(doing, 160),
-		})
+		item := map[string]any{"session": a.SessionID, "project": project, "tone": tone, "state": state,
+			"doing": oneLine(doing, 160)}
+		if !a.Updated.IsZero() {
+			item["updated"] = a.Updated.UTC().Format(time.RFC3339)
+		}
+		agents = append(agents, item)
 	}
 	var parts []string
 	if n := counts[stWaiting]; n > 0 {
@@ -78,14 +80,20 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 			{"id": "title", "component": "Text", "variant": "title", "text": path("/title")},
 			{"id": "summary", "component": "Text", "tone": "muted", "text": path("/summary")},
 			{"id": "line", "component": "Divider"},
-			{"id": "agents", "component": "List", "items": path("/agents"), "template": "agent", "empty": "Nothing running."},
+			{"id": "agents", "component": "List", "items": path("/agents"), "template": "agent-item", "empty": "Nothing running."},
+			// The whole row is the button: tapping it opens that agent.
+			{"id": "agent-item", "component": "Button", "variant": "plain", "child": "agent",
+				"action": map[string]any{"event": map[string]any{"name": "open", "context": map[string]any{"session": path("session")}}}},
 			{"id": "agent", "component": "Column", "gap": 3, "children": []string{"agent-head", "agent-doing"}},
-			{"id": "agent-head", "component": "Row", "children": []string{"agent-dot", "agent-project", "agent-state"}},
+			{"id": "agent-head", "component": "Row", "children": []string{"agent-dot", "agent-project", "agent-state", "agent-when"}},
 			{"id": "agent-dot", "component": "Dot", "tone": path("tone")},
 			{"id": "agent-project", "component": "Text", "variant": "heading", "text": path("project")},
 			{"id": "agent-state", "component": "Text", "variant": "caption", "tone": path("tone"), "align": "end", "text": path("state")},
+			{"id": "agent-when", "component": "Text", "variant": "caption", "tone": "muted", "align": "end", "format": "ago", "text": path("updated")},
 			{"id": "agent-doing", "component": "Text", "tone": "muted", "text": path("doing")},
 		}},
-		Actions: map[string]surfaceAction{},
+		// open has no answer: it doesn't end the surface, it asks the host to
+		// show that agent (focus its pane on the Mac, its page in Nod).
+		Actions: map[string]surfaceAction{"open": {Label: "Open"}},
 	}
 }

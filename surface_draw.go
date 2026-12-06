@@ -14,6 +14,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"time"
 )
 
 var surfaceKinds = map[string]bool{"Column": true, "Row": true, "Text": true, "Button": true, "Notice": true, "Diff": true, "Divider": true, "List": true, "Dot": true}
@@ -37,6 +38,7 @@ type surfaceDrawing struct {
 
 type surfaceHit struct {
 	action         string
+	context        map[string]any // the event's context, read where the button was drawn
 	x0, y0, x1, y1 float64
 }
 
@@ -88,6 +90,13 @@ func (s *surfaceDrawing) get(c map[string]any, key string) any {
 }
 
 func (s *surfaceDrawing) str(c map[string]any, key string) string {
+	if key == "text" && c["format"] == "ago" { // an RFC 3339 time, shown as "2m"
+		if v, _ := s.get(c, key).(string); v != "" {
+			if t, err := time.Parse(time.RFC3339, v); err == nil {
+				return agoText(time.Now(), t)
+			}
+		}
+	}
 	switch v := s.get(c, key).(type) {
 	case nil:
 		return ""
@@ -129,6 +138,22 @@ func children(c map[string]any) []string {
 				out = append(out, id)
 			}
 		}
+	}
+	return out
+}
+
+// eventContext is a button's event context, with paths read now (in a List,
+// from the item the button was drawn for).
+func (s *surfaceDrawing) eventContext(c map[string]any) map[string]any {
+	a, _ := c["action"].(map[string]any)
+	ev, _ := a["event"].(map[string]any)
+	ctx, _ := ev["context"].(map[string]any)
+	if len(ctx) == 0 {
+		return nil
+	}
+	out := map[string]any{}
+	for k := range ctx {
+		out[k] = s.get(ctx, k)
 	}
 	return out
 }
@@ -309,6 +334,14 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 		}
 		return 1
 	case "Button":
+		if c["variant"] == "plain" { // no chrome: its child, and the whole of it presses
+			child, _ := c["child"].(string)
+			h := s.lay(r, img, child, x, y, w, 0, depth+1)
+			if img != nil {
+				s.hits = append(s.hits, surfaceHit{s.actionOf(c), s.eventContext(c), x, y - 4, x + w, y + h + 4})
+			}
+			return h
+		}
 		if img != nil {
 			s.button(r, img, c, x, y, w)
 		}
@@ -328,6 +361,9 @@ func (s *surfaceDrawing) fixedWidth(r *renderer, id string) (float64, bool) {
 	case "Dot":
 		return 10, true
 	case "Button":
+		if c["variant"] == "plain" {
+			return 0, false
+		}
 		return s.buttonWidth(r, c), true
 	}
 	return 0, false
@@ -372,7 +408,7 @@ func (s *surfaceDrawing) button(r *renderer, img *image.RGBA, c map[string]any, 
 	if s.asleep[s.actionOf(c)] {
 		fade = 0.45
 	}
-	s.hits = append(s.hits, surfaceHit{s.actionOf(c), x, y, x + w, y + buttonH})
+	s.hits = append(s.hits, surfaceHit{s.actionOf(c), s.eventContext(c), x, y, x + w, y + buttonH})
 	label, key := s.buttonLabel(c)
 	t := tone(c)
 	bg, fg := r.tinted(r.pal.text, 0.09*fade), premulOr(r, toneColor(r, t), fade)
@@ -531,6 +567,16 @@ func (s *surfaceDrawing) naturalH(r *renderer, w float64) float64 {
 
 // draw lays the whole surface into the image.
 func (s *surfaceDrawing) draw(r *renderer, img *image.RGBA, w, h float64) {
+	s.drawAt(r, img, w, h, 0)
+}
+
+// drawAt draws it moved down by dy (up, when scrolled). A surface that pins
+// its last child to the bottom fills the height; any other is as tall as it is.
+func (s *surfaceDrawing) drawAt(r *renderer, img *image.RGBA, w, h, dy float64) {
 	s.hits = s.hits[:0]
+	if dy != 0 {
+		s.lay(r, img, "root", sheetPad, sheetPad+dy, w-2*sheetPad, 0, 0)
+		return
+	}
 	s.lay(r, img, "root", sheetPad, sheetPad, w-2*sheetPad, h-2*sheetPad, 0)
 }

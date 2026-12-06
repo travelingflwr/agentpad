@@ -37,6 +37,9 @@ func runBoard(args []string) error {
 		return err
 	}
 	defer done()
+	if surfacesOn() {
+		return runSurfaceBoard(s)
+	}
 
 	agents := loadAgents()
 	sel, top := 0, 0

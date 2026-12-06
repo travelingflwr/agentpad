@@ -477,6 +477,9 @@ type apiSnapshot struct {
 	Requests []apiRequest `json:"requests"`
 	Plan     *planUsage   `json:"plan,omitempty"`
 	Notices  []apiNotice  `json:"notices,omitempty"`
+	// BoardSurface is the agent board as a live surface, for a client that
+	// draws surfaces instead of its own board.
+	BoardSurface *surfaceDoc `json:"board_surface,omitempty"`
 }
 
 type apiAgent struct {
@@ -791,6 +794,8 @@ func buildSnapshot(host string) apiSnapshot {
 	if p, ok := loadPlan(); ok {
 		snap.Plan = &p
 	}
+	board := boardSurface(snap, time.Now())
+	snap.BoardSurface = &board
 	return snap
 }
 

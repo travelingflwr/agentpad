@@ -99,3 +99,35 @@ func TestBoardSurface(t *testing.T) {
 		t.Error("a tone can come from the data")
 	}
 }
+
+func TestBoardRowsOpenTheirAgent(t *testing.T) {
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Skip("no fonts:", err)
+	}
+	mono, _ := loadMono()
+	s := &screen{ws: winSize{rows: 30, cols: 60, xpix: 60 * 16, ypix: 30 * 34}, scale: 2, fonts: fonts, mono: mono}
+	s.pal = s.colors.palette("dark")
+	now := time.Now()
+	raw, _ := json.Marshal(boardSurface(apiSnapshot{Agents: []apiAgent{
+		{SessionID: "s1", Project: "a", State: stWorking, Activity: "x", Updated: now},
+		{SessionID: "s2", Project: "b", State: stIdle, Said: "y", Updated: now},
+	}}, now))
+	sd, err := loadSurfaceDrawing(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd.draw(s.renderer(), s.canvas(s.heightPt()), s.widthPt(), s.heightPt())
+	var got []string
+	for _, h := range sd.hits {
+		if h.action == "open" {
+			got = append(got, h.context["session"].(string))
+		}
+	}
+	if len(got) != 2 || got[0] != "s1" || got[1] != "s2" {
+		t.Errorf("each row should open its own agent: %v", got)
+	}
+	if _, ok := sd.actions["open"]; !ok || sd.actions["open"].Answer != "" {
+		t.Error("open is an event, not an answer")
+	}
+}
