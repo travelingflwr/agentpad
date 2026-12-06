@@ -25,6 +25,8 @@ const usage = `agentpad: Claude Code, at home in Rex
   agentpad install [--settings FILE]      add agentpad's hooks to Claude Code's settings
   agentpad uninstall [--settings FILE]    take them out again
   agentpad render (sheet|board) -o FILE   draw a demo picture, for checking the look
+  agentpad notice ID < notice.json        show a notice on Nod (title, project, text, lines);
+                                          agentpad notice --clear ID takes it back
 
   agentpad hook                           (run by Claude Code's hooks)
   agentpad approve REQUEST                (the approval sheet's pane)
@@ -68,6 +70,8 @@ func main() {
 		err = runInstall(args, true)
 	case "render":
 		err = runRender(args)
+	case "notice":
+		err = runNotice(args)
 	case "version", "-v", "--version":
 		fmt.Println("agentpad", version)
 		return

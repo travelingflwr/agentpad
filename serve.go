@@ -201,6 +201,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("GET /v1/events", s.auth(s.handleEvents))
 	mux.HandleFunc("GET /v1/agents/{session}", s.auth(s.handleAgent))
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
+	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
 	mux.HandleFunc("POST /v1/live", s.auth(s.handleLive))
 	mux.HandleFunc("DELETE /v1/devices/self", s.auth(s.handleUnpair))
@@ -475,6 +476,7 @@ type apiSnapshot struct {
 	Agents   []apiAgent   `json:"agents"`
 	Requests []apiRequest `json:"requests"`
 	Plan     *planUsage   `json:"plan,omitempty"`
+	Notices  []apiNotice  `json:"notices,omitempty"`
 }
 
 type apiAgent struct {
@@ -758,7 +760,7 @@ func toAPIRequest(o openRequest) apiRequest {
 }
 
 func buildSnapshot(host string) apiSnapshot {
-	snap := apiSnapshot{Host: host, Agents: []apiAgent{}, Requests: []apiRequest{}}
+	snap := apiSnapshot{Host: host, Agents: []apiAgent{}, Requests: []apiRequest{}, Notices: loadNotices()}
 	needs := map[string]bool{}
 	for _, o := range openRequests() {
 		snap.Requests = append(snap.Requests, toAPIRequest(o))
@@ -877,6 +879,12 @@ func (s *server) pushLater(r apiRequest) {
 	if r.Kind == "question" {
 		a.Body = "An agent has a question in " + clip(r.Project, 40)
 		a.Category = "QUESTION"
+	}
+	if r.Danger {
+		// Deny only: destroying things is never approved from a notification.
+		a.Title = "Wants to destroy things"
+		a.Body = clip(r.Title, 60) + " in " + clip(r.Project, 40)
+		a.Category = "DANGER"
 	}
 	s.pushAll(a)
 }
