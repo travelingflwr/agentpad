@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-var surfaceKinds = map[string]bool{"Column": true, "Row": true, "Text": true, "Button": true, "Notice": true, "Diff": true, "Divider": true}
+var surfaceKinds = map[string]bool{"Column": true, "Row": true, "Text": true, "Button": true, "Notice": true, "Diff": true, "Divider": true, "List": true, "Dot": true}
 
 type surfaceDrawing struct {
 	data    any
@@ -31,6 +31,8 @@ type surfaceDrawing struct {
 	// to it. hits are where the last drawing put each button, for clicks.
 	gone string
 	hits []surfaceHit
+	// scope is the List item being drawn: paths without a leading / read it.
+	scope any
 }
 
 type surfaceHit struct {
@@ -76,6 +78,9 @@ func (s *surfaceDrawing) get(c map[string]any, key string) any {
 	v := c[key]
 	if m, ok := v.(map[string]any); ok {
 		if p, ok := m["@path"].(string); ok {
+			if !strings.HasPrefix(p, "/") {
+				return jsonPointer(s.scope, "/"+p)
+			}
 			return jsonPointer(s.data, p)
 		}
 	}
@@ -157,6 +162,12 @@ func tone(c map[string]any) string {
 	return t
 }
 
+// toneOf is a component's tone, literal or bound to the data.
+func (s *surfaceDrawing) toneOf(c map[string]any) string {
+	t, _ := s.get(c, "tone").(string)
+	return t
+}
+
 const surfaceGap = 12.0
 
 // lay draws component id at x, y in width w, or only measures it when img
@@ -170,6 +181,10 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 	case "Column":
 		kids := children(c)
 		spread := c["justify"] == "spaceBetween" && h > 0 && len(kids) > 1
+		gap := surfaceGap
+		if g, ok := c["gap"].(float64); ok && g >= 0 && g <= 64 {
+			gap = g
+		}
 		top := y
 		for i, k := range kids {
 			if spread && i == len(kids)-1 {
@@ -180,7 +195,7 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 			y += s.ask(r, img, k, x, y, w)
 			y += s.lay(r, img, k, x, y, w, 0, depth+1)
 			if i < len(kids)-1 {
-				y += surfaceGap
+				y += gap
 			}
 		}
 		return y - top
@@ -195,14 +210,35 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 			return buttonH
 		}
 		widths := make([]float64, len(kids))
-		total, rowH := 0.0, 0.0
+		total, rowH, flex := 0.0, 0.0, 0
+		gaps := buttonGap * float64(len(kids)-1)
 		for i, k := range kids {
-			widths[i] = s.width(r, k, w)
-			total += widths[i]
+			if fw, fixed := s.fixedWidth(r, k); fixed {
+				widths[i] = fw
+				total += fw
+			} else {
+				flex++
+			}
 		}
-		if gaps := buttonGap * float64(len(kids)-1); total+gaps > w {
+		if total+gaps > w {
 			for i := range widths {
 				widths[i] = (w - gaps) / float64(len(kids))
+			}
+		} else if flex > 0 {
+			// Text in a row: an end-aligned one fits its words; the rest share what's left.
+			left, share := w-total-gaps, 0
+			for i, k := range kids {
+				if widths[i] == 0 && s.comps[k]["align"] == "end" {
+					widths[i] = min(left/2, s.textWidth(r, k)+2)
+					left -= widths[i]
+				} else if widths[i] == 0 {
+					share++
+				}
+			}
+			for i := range widths {
+				if widths[i] == 0 && share > 0 {
+					widths[i] = left / float64(share)
+				}
 			}
 		}
 		for i, k := range kids {
@@ -215,6 +251,8 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 		switch c["variant"] {
 		case "title":
 			size, bold = 18, true
+		case "heading":
+			size, bold = 14, true
 		case "caption":
 			size, bold = 11.5, true
 		case "code":
@@ -224,15 +262,47 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 		lineH := size * 1.45
 		if img != nil {
 			for i, l := range lines {
-				rr.text(img, l, x, y+size+float64(i)*lineH, size, bold, toneColor(r, tone(c)), w)
+				lx := x
+				if c["align"] == "end" {
+					lx = x + w - rr.width(rr.clean(l, bold), size, bold)
+				}
+				rr.text(img, l, lx, y+size+float64(i)*lineH, size, bold, toneColor(r, s.toneOf(c)), w)
 			}
 		}
 		return float64(len(lines)) * lineH
 	case "Notice":
 		bright := !(c["flash"] == true && s.dim)
-		return s.notice(r, img, s.str(c, "text"), tone(c), bright, x, y, w)
+		return s.notice(r, img, s.str(c, "text"), s.toneOf(c), bright, x, y, w)
 	case "Diff":
 		return s.diff(r, img, s.get(c, "lines"), x, y, w)
+	case "Dot":
+		if img != nil {
+			r.fillCircle(img, x+5, y+10, 4.5, toneColor(r, s.toneOf(c)))
+		}
+		return 20
+	case "List":
+		items, _ := s.get(c, "items").([]any)
+		tpl, _ := c["template"].(string)
+		if len(items) == 0 {
+			empty, _ := c["empty"].(string)
+			lines := r.wrap(empty, 12.5, false, w)
+			if img != nil {
+				for i, l := range lines {
+					r.text(img, l, x, y+12.5+float64(i)*18, 12.5, false, r.pal.gray, w)
+				}
+			}
+			return float64(len(lines)) * 18
+		}
+		saved, top := s.scope, y
+		for i, it := range items {
+			if i > 0 {
+				y += surfaceGap + 4
+			}
+			s.scope = it
+			y += s.lay(r, img, tpl, x, y, w, 0, depth+1)
+		}
+		s.scope = saved
+		return y - top
 	case "Divider":
 		if img != nil {
 			r.fillRect(img, x, y, x+w, y+1, r.pal.divider)
@@ -247,13 +317,35 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 	return 0
 }
 
-// width is how wide a component would like to be in a Row: a button fits its
-// label, anything else takes what's left.
-func (s *surfaceDrawing) width(r *renderer, id string, w float64) float64 {
+// fixedWidth is how wide a component is in a Row when it decides for itself:
+// a button fits its label, a dot is a dot. Anything else shares the rest.
+func (s *surfaceDrawing) fixedWidth(r *renderer, id string) (float64, bool) {
 	c := s.comps[id]
-	if c == nil || c["component"] != "Button" {
-		return w
+	if c == nil {
+		return 0, false
 	}
+	switch c["component"] {
+	case "Dot":
+		return 10, true
+	case "Button":
+		return s.buttonWidth(r, c), true
+	}
+	return 0, false
+}
+
+func (s *surfaceDrawing) textWidth(r *renderer, id string) float64 {
+	c := s.comps[id]
+	size, bold := 12.5, false
+	switch c["variant"] {
+	case "heading":
+		size, bold = 14, true
+	case "caption":
+		size, bold = 11.5, true
+	}
+	return r.width(r.clean(s.str(c, "text"), bold), size, bold)
+}
+
+func (s *surfaceDrawing) buttonWidth(r *renderer, c map[string]any) float64 {
 	label, key := s.buttonLabel(c)
 	extra := 40.0
 	if key != "" {

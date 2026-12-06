@@ -8,6 +8,7 @@ package main
 // action, so a renderer can't leave them out by drawing differently.
 //
 //   agentpad surface [REQUEST.json]   a request as serve sends it to Nod
+//   agentpad surface board [SNAPSHOT.json]   the agent board (surface_board.go)
 
 import (
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 type surfaceDoc struct {
@@ -154,6 +156,21 @@ func armAfter(ms int64) string {
 }
 
 func runSurface(args []string) error {
+	if len(args) >= 1 && args[0] == "board" {
+		if len(args) == 2 { // a snapshot as serve sends it, for demos and tests
+			raw, err := os.ReadFile(args[1])
+			if err != nil {
+				return err
+			}
+			var snap apiSnapshot
+			if err := json.Unmarshal(raw, &snap); err != nil {
+				return fmt.Errorf("the snapshot isn't JSON: %v", err)
+			}
+			return printSurface(boardSurface(snap, time.Now()))
+		}
+		host, _ := os.Hostname()
+		return printSurface(boardSurface(buildSnapshot(strings.Split(host, ".")[0]), time.Now()))
+	}
 	in := io.Reader(os.Stdin)
 	if len(args) == 1 && args[0] != "-" {
 		f, err := os.Open(args[0])
@@ -169,8 +186,12 @@ func runSurface(args []string) error {
 	if err := json.NewDecoder(io.LimitReader(in, 4<<20)).Decode(&r); err != nil {
 		return fmt.Errorf("the request isn't JSON: %v", err)
 	}
+	return printSurface(requestSurface(r))
+}
+
+func printSurface(doc surfaceDoc) error {
 	out := json.NewEncoder(os.Stdout)
 	out.SetIndent("", "  ")
 	out.SetEscapeHTML(false)
-	return out.Encode(requestSurface(r))
+	return out.Encode(doc)
 }

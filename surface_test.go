@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestRequestSurface(t *testing.T) {
@@ -71,5 +72,30 @@ func TestSurfaceAlwaysAndTooLong(t *testing.T) {
 	sd.confirming = "always"
 	if sd.keyAction(keyEnter) != "" {
 		t.Error("Enter shouldn't answer an are-you-sure")
+	}
+}
+
+func TestBoardSurface(t *testing.T) {
+	now := time.Now()
+	doc := boardSurface(apiSnapshot{Host: "nova", Agents: []apiAgent{
+		{Project: "a", State: stWorking, Activity: "Running tests", Updated: now},
+		{Project: "b", State: stIdle, Prompt: "<task-notification>x</task-notification>", Said: "Done.", Updated: now},
+		{Project: "c", State: stEnded},
+	}}, now)
+	agents := doc.Data["agents"].([]map[string]any)
+	if len(agents) != 2 || agents[1]["doing"] != "Done." || agents[0]["tone"] != "accent" {
+		t.Errorf("board data: %+v", agents)
+	}
+	raw, _ := json.Marshal(doc)
+	sd, err := loadSurfaceDrawing(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd.scope = sd.data.(map[string]any)["agents"].([]any)[0]
+	if got := sd.str(sd.comps["agent-doing"], "text"); got != "Running tests" {
+		t.Errorf("a relative path should read the list item: %q", got)
+	}
+	if sd.toneOf(sd.comps["agent-dot"]) != "accent" {
+		t.Error("a tone can come from the data")
 	}
 }
