@@ -190,11 +190,18 @@ func runSurfaceSheet(s *screen, req approvalRequest, resPath string, answer func
 // keyAction is the action a key presses: a button's key (or, while it asks
 // "are you sure?", the confirm key), or Enter for an action that allows it.
 func (s *surfaceDrawing) keyAction(code rune) string {
+	drawn := map[string]bool{} // a button that isn't showing can't be pressed
+	for _, h := range s.hits {
+		drawn[h.action] = true
+	}
 	for _, c := range s.comps {
 		if c["component"] != "Button" {
 			continue
 		}
 		name := s.actionOf(c)
+		if !drawn[name] {
+			continue
+		}
 		a, ok := s.actions[name]
 		if !ok {
 			continue

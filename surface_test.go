@@ -66,6 +66,7 @@ func TestSurfaceAlwaysAndTooLong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	drawForTest(t, sd)
 	if sd.keyAction('y') != "allow" || sd.keyAction('N') != "deny" || sd.keyAction(keyEnter) != "allow" {
 		t.Error("keys should press their buttons, and Enter allow")
 	}
@@ -170,4 +171,44 @@ func TestSurfaceActionMessage(t *testing.T) {
 	if m.Version != "1.0" || m.Action.Name != "open" || m.Action.SurfaceID != "build" || m.Action.Context["step"] != "test" {
 		t.Errorf("an A2UI action message: %+v", m)
 	}
+}
+
+func TestVisibleFromData(t *testing.T) {
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Skip("no fonts:", err)
+	}
+	mono, _ := loadMono()
+	s := &screen{ws: winSize{rows: 20, cols: 50, xpix: 50 * 16, ypix: 20 * 34}, scale: 2, fonts: fonts, mono: mono}
+	s.pal = s.colors.palette("dark")
+	raw := []byte(`{"data":{"done":false},"view":{"catalogId":"live-surfaces/1","compact":[
+	 {"id":"root","component":"Row","children":["ok"]},
+	 {"id":"ok","component":"Button","key":"d","visible":{"@path":"/done"},"child":"l","action":{"event":{"name":"ok"}}},
+	 {"id":"l","component":"Text","text":"Looks good"}]},"actions":{"ok":{"answer":"ok"}}}`)
+	sd, err := loadSurfaceDrawing(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd.draw(s.renderer(), s.canvas(s.heightPt()), s.widthPt(), s.heightPt())
+	if len(sd.hits) != 0 || sd.keyAction('d') != "" {
+		t.Error("a hidden button is neither drawn nor pressed by its key")
+	}
+	sd.data = map[string]any{"done": true}
+	sd.draw(s.renderer(), s.canvas(s.heightPt()), s.widthPt(), s.heightPt())
+	if len(sd.hits) != 1 || sd.keyAction('d') != "ok" {
+		t.Error("once the data says so, it shows and its key works")
+	}
+}
+
+// drawForTest draws sd once at a usual size, as a pane would before keys count.
+func drawForTest(t *testing.T, sd *surfaceDrawing) {
+	t.Helper()
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Skip("no fonts:", err)
+	}
+	mono, _ := loadMono()
+	s := &screen{ws: winSize{rows: 30, cols: 60, xpix: 60 * 16, ypix: 30 * 34}, scale: 2, fonts: fonts, mono: mono}
+	s.pal = s.colors.palette("dark")
+	sd.draw(s.renderer(), s.canvas(s.heightPt()), s.widthPt(), s.heightPt())
 }

@@ -130,6 +130,40 @@ func jsonPointer(v any, p string) any {
 	return v
 }
 
+// shown is whether a component is drawn: visible, literal or bound to the
+// data, is false for "not now". Absent means shown.
+func (s *surfaceDrawing) shown(id string) bool {
+	c := s.comps[id]
+	if c == nil {
+		return false
+	}
+	if _, ok := c["visible"]; !ok {
+		return true
+	}
+	switch v := s.get(c, "visible").(type) {
+	case bool:
+		return v
+	case nil:
+		return false
+	case string:
+		return v != "" && v != "false"
+	case float64:
+		return v != 0
+	}
+	return true
+}
+
+// kids are a component's children that are shown now.
+func (s *surfaceDrawing) kids(c map[string]any) []string {
+	var out []string
+	for _, k := range children(c) {
+		if s.shown(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func children(c map[string]any) []string {
 	var out []string
 	if a, ok := c["children"].([]any); ok {
@@ -199,12 +233,12 @@ const surfaceGap = 12.0
 // is nil, and returns its height. h is the room below, for spaceBetween.
 func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h float64, depth int) float64 {
 	c := s.comps[id]
-	if c == nil || depth > 32 {
+	if c == nil || depth > 32 || !s.shown(id) {
 		return 0
 	}
 	switch c["component"] {
 	case "Column":
-		kids := children(c)
+		kids := s.kids(c)
 		spread := c["justify"] == "spaceBetween" && h > 0 && len(kids) > 1
 		gap := surfaceGap
 		if g, ok := c["gap"].(float64); ok && g >= 0 && g <= 64 {
@@ -225,7 +259,7 @@ func (s *surfaceDrawing) lay(r *renderer, img *image.RGBA, id string, x, y, w, h
 		}
 		return y - top
 	case "Row":
-		kids := children(c)
+		kids := s.kids(c)
 		if s.gone != "" && s.holdsAny(id) {
 			if img != nil {
 				r.fillRoundRect(img, x, y, x+w, y+buttonH, buttonH/2, r.tinted(r.pal.text, 0.07))
