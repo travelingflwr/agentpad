@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -131,6 +133,57 @@ func closeLayer(server, session, layer string) {
 
 func focusBlock(server, session, block string) error {
 	return rexAPI(server, "session.focus_block", map[string]any{"session_id": session, "block_id": block}, nil)
+}
+
+// showBlock asks this Mac's Rex app, the one showing from (this pane's
+// session), to bring block forward: its session, and the tab it's in.
+// Focusing a block only moves the focus inside its own tab; an app looking at
+// another session or tab wouldn't see it. Apps on other machines are left
+// alone. Without Remote Control the app refuses: that's the user's setting.
+func showBlock(from, session, block string) error {
+	args := map[string]any{"session_id": session}
+	if v, err := viewSession("", session); err == nil {
+		for _, w := range v.Windows {
+			for _, l := range w.Layers {
+				for _, b := range l.Blocks {
+					if b.BlockID == block {
+						args["window_id"] = w.WindowID
+					}
+				}
+			}
+		}
+	}
+	var list struct {
+		Clients []struct {
+			ID   string `json:"client_id"`
+			Info struct {
+				Platform string `json:"platform"`
+			} `json:"info"`
+			Principal struct {
+				Kind string `json:"kind"`
+			} `json:"principal"`
+			Sessions []string `json:"session_ids"`
+		} `json:"clients"`
+	}
+	if err := rexAPI("", "client.list", map[string]any{"kinds": []string{"app"}}, &list); err != nil {
+		return err
+	}
+	platform := map[string]string{"darwin": "macos"}[runtime.GOOS]
+	asked := false
+	for _, c := range list.Clients {
+		if c.Principal.Kind != "peer" || (platform != "" && c.Info.Platform != platform) || !slices.Contains(c.Sessions, from) {
+			continue
+		}
+		asked = true
+		if err := rexAPI("", "client.perform", map[string]any{"client_id": c.ID, "action": "session.select",
+			"args": args, "origin": "api"}, nil); err != nil {
+			return err
+		}
+	}
+	if !asked {
+		return fmt.Errorf("no Rex app here is showing this board")
+	}
+	return nil
 }
 
 type sessionView struct {

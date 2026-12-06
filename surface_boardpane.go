@@ -21,6 +21,9 @@ func runSurfaceBoard(s *screen) error {
 	var docKey string
 	load := func() {
 		raw, _ := json.Marshal(boardSurface(buildSnapshot(host), time.Now()))
+		if string(raw) == docKey {
+			return // the same board: keep this one, and where its rows were drawn
+		}
 		if d, err := loadSurfaceDrawing(raw); err == nil {
 			sd, docKey = d, string(raw)
 		}
@@ -65,6 +68,8 @@ func runSurfaceBoard(s *screen) error {
 				say("That session isn't in Rex")
 			} else if err := focusBlock("", a.RexSession, a.RexBlock); err != nil {
 				say("Couldn't find its pane")
+			} else if err := showBlock(rexSession(), a.RexSession, a.RexBlock); err != nil {
+				say("Rex didn't switch to it: " + err.Error())
 			}
 			return
 		}

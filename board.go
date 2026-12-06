@@ -114,6 +114,8 @@ func runBoard(args []string) error {
 		}
 		if err := focusBlock("", a.RexSession, a.RexBlock); err != nil {
 			say("Couldn't find its pane")
+		} else if err := showBlock(rexSession(), a.RexSession, a.RexBlock); err != nil {
+			say("Rex didn't switch to it: " + err.Error())
 		}
 	}
 	pruneAgents(agents, time.Now())
