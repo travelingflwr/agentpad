@@ -282,11 +282,100 @@ func engineAgent(block string) (Agent, bool) {
 // sendPrompt pastes text into the engine and presses Enter as one piece of
 // input (rex send --submit), so nothing can land between them and the lines
 // of a long prompt stay in one message.
+//
+// Images go first, each path pasted on its own: Claude Code attaches a
+// pasted path as [Image #N] only when the paste is that path alone, and
+// reads it as plain text inside a sentence. Rex pastes an image as its
+// file's path (uploaded first from a phone), so a draft holds them as words.
 func sendPrompt(session, block, text string) error {
-	if out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", text).CombinedOutput(); err != nil {
+	images, rest := splitImages(text)
+	for _, p := range images {
+		// rex send types TEXT as given; the bracketed-paste marks make it a paste.
+		if out, err := exec.Command("rex", "send", "-s", session, "-b", block, "--", "\x1b[200~"+p+"\x1b[201~").CombinedOutput(); err != nil {
+			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		}
+		time.Sleep(250 * time.Millisecond) // Claude Code reads the file before the next paste
+	}
+	if rest == "" {
+		sendKey(session, block, "enter")
+		return nil
+	}
+	if out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", rest).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func isImageFile(path string) bool {
+	if strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[2:])
+		}
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular() && imageExts[strings.ToLower(filepath.Ext(path))]
+}
+
+// imagePrefix is how many bytes at the start of a written word name an image
+// file that exists, ending at an image extension, or 0.
+func imagePrefix(raw string) int {
+	low := strings.ToLower(raw)
+	for ext := range imageExts {
+		for at := 0; ; {
+			k := strings.Index(low[at:], ext)
+			if k < 0 {
+				break
+			}
+			end := at + k + len(ext)
+			if end < len(raw) && isImageFile(strings.ReplaceAll(raw[:end], `\ `, " ")) {
+				return end
+			}
+			at = end
+		}
+	}
+	return 0
+}
+
+var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".heic": true, ".tif": true, ".tiff": true, ".bmp": true}
+
+// splitImages takes the paths of image files out of a message: words (a
+// backslash keeps a space inside one, as a pasted path escapes it) that
+// name an image file that exists. It returns them as written, and the text
+// left without them.
+func splitImages(text string) (images []string, rest string) {
+	var kept strings.Builder
+	rs := []rune(text)
+	for i := 0; i < len(rs); {
+		if rs[i] == ' ' || rs[i] == '\n' || rs[i] == '\t' {
+			kept.WriteRune(rs[i])
+			i++
+			continue
+		}
+		j := i
+		var word strings.Builder
+		for j < len(rs) && rs[j] != ' ' && rs[j] != '\n' && rs[j] != '\t' {
+			if rs[j] == '\\' && j+1 < len(rs) {
+				j++
+			}
+			word.WriteRune(rs[j])
+			j++
+		}
+		raw, path := string(rs[i:j]), word.String()
+		if isImageFile(path) {
+			images = append(images, raw)
+		} else if n := imagePrefix(raw); n > 0 {
+			// A path with the text typed straight after it: "shot.pngWhat's this?"
+			images = append(images, raw[:n])
+			kept.WriteString(raw[n:])
+		} else {
+			kept.WriteString(raw)
+		}
+		i = j
+	}
+	if len(images) == 0 {
+		return nil, text
+	}
+	return images, strings.TrimSpace(kept.String())
 }
 
 func sendKey(session, block, key string) {
