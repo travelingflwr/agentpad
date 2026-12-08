@@ -39,6 +39,41 @@ func runeRenderer() (string, error) {
 	return p, nil
 }
 
+// chatRenderer is the command that draws the chat, before the document's
+// path: Rune's rexpane (pixels, the default) or, with AGENTPAD_CHAT_RENDERER=tui,
+// the tui renderer in renderers/tui (terminal text: any terminal, SSH, native
+// selection). AGENTPAD_TUI points at its chat.ts or a built binary.
+func chatRenderer() ([]string, error) {
+	if os.Getenv("AGENTPAD_CHAT_RENDERER") != "tui" {
+		p, err := runeRenderer()
+		if err != nil {
+			return nil, err
+		}
+		return []string{p, "surface", "--live"}, nil
+	}
+	// The native build (npm run build in renderers/tui), else its source on Node.
+	p := os.Getenv("AGENTPAD_TUI")
+	if p == "" {
+		home, _ := os.UserHomeDir()
+		dir := filepath.Join(home, "Projects", "agentpad", "renderers", "tui")
+		p = filepath.Join(dir, "build", "agentpad-chat-tui")
+		if _, err := os.Stat(p); err != nil {
+			p = filepath.Join(dir, "chat.ts")
+		}
+	}
+	if _, err := os.Stat(p); err != nil {
+		return nil, fmt.Errorf("no tui renderer at %s: set AGENTPAD_TUI", p)
+	}
+	if !strings.HasSuffix(p, ".ts") {
+		return []string{p}, nil
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		node = "/opt/homebrew/bin/node" // a pane started without a shell may not have it on PATH
+	}
+	return []string{node, p}, nil
+}
+
 // chatSurfaceView is the chat's view: a list that follows the newest
 // message, a status line, and a composer. Every message uses one template,
 // and the item's kind picks which part of it shows.
@@ -193,7 +228,7 @@ func toolLines(it *chatItem) []map[string]string {
 }
 
 func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-chan struct{}) error {
-	renderer, err := runeRenderer()
+	argv, err := chatRenderer()
 	if err != nil {
 		return err
 	}
@@ -226,7 +261,7 @@ func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-
 	defer closeSurface(id)
 
 	// The renderer owns this pane; agentpad works beside it until it exits.
-	r := exec.Command(renderer, "surface", "--live", docPath)
+	r := exec.Command(argv[0], append(argv[1:], docPath)...)
 	// The chat reads best a little smaller than the renderer's default.
 	r.Env = append(os.Environ(), "REXPANE_ZOOM="+orDefault(os.Getenv("AGENTPAD_CHAT_ZOOM"), "0.9"))
 	r.Stdin, r.Stdout, r.Stderr = os.Stdin, os.Stdout, os.Stderr

@@ -1,0 +1,15 @@
+{
+  "name": "agentpad-tui-renderer",
+  "private": true,
+  "type": "module",
+  "description": "Draws agentpad's chat surface with tui, in terminal cells.",
+  "scripts": {
+    "build": "scriptc build chat.ts -o build/agentpad-chat-tui"
+  },
+  "dependencies": {
+    "tui": "0.4.1"
+  },
+  "devDependencies": {
+    "scriptc": "0.5.2"
+  }
+}
