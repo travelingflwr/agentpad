@@ -43,7 +43,8 @@ func runeRenderer() (string, error) {
 // and the item's kind picks which part of it shows.
 func chatSurfaceView() surfaceView {
 	view := surfaceView{CatalogID: "live-surfaces/1", Compact: []map[string]any{
-		{"id": "root", "component": "Column", "children": []string{"head", "log", "status", "trust", "composer", "meta", "controls"}},
+		// maxWidth 0: the chat fills its pane at any width, as a terminal does.
+		{"id": "root", "component": "Column", "maxWidth": 0, "children": []string{"head", "log", "status", "trust", "composer", "meta", "controls"}},
 		{"id": "head", "component": "Text", "variant": "caption", "tone": "muted", "text": path("/title")},
 		{"id": "log", "component": "List", "items": path("/messages"), "template": "msg", "follow": "end",
 			"empty": "Ask Claude anything. Enter sends, Shift+Enter starts a new line."},
