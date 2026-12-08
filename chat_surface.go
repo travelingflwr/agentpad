@@ -46,7 +46,7 @@ func chatSurfaceView() surfaceView {
 		// maxWidth 0: the chat fills its pane at any width, as a terminal does.
 		{"id": "root", "component": "Column", "maxWidth": 0, "children": []string{"head", "log", "status", "trust", "composer", "meta", "controls"}},
 		{"id": "head", "component": "Text", "variant": "caption", "tone": "muted", "text": path("/title")},
-		{"id": "log", "component": "List", "items": path("/messages"), "template": "msg", "follow": "end",
+		{"id": "log", "component": "List", "items": path("/messages"), "template": "msg", "follow": "end", "copy": "text",
 			"empty": "Ask Claude anything. Enter sends, Shift+Enter starts a new line."},
 		{"id": "msg", "component": "Column", "gap": 6, "children": []string{"m-user", "m-claude", "m-tool", "m-note"}},
 
