@@ -163,6 +163,9 @@ func runSurface(args []string) error {
 			return runSurfaceLive(args[0], args[1:])
 		}
 	}
+	if len(args) == 2 && args[0] == "chat" { // a transcript as the chat would show it, for demos and tests
+		return printSurface(chatSurfaceDoc(args[1]))
+	}
 	if len(args) >= 1 && args[0] == "board" {
 		if len(args) == 2 { // a snapshot as serve sends it, for demos and tests
 			raw, err := os.ReadFile(args[1])

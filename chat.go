@@ -63,6 +63,7 @@ type chatLog struct {
 	items  []chatItem
 	byID   map[string]int // tool_use ID to its item
 	users  int            // user messages read so far
+	mode   string         // the permission mode, as the last message recorded it
 }
 
 var (
@@ -111,6 +112,7 @@ func (c *chatLog) take(line []byte) bool {
 		IsMeta    bool   `json:"isMeta"`
 		Sidechain bool   `json:"isSidechain"`
 		Cwd       string `json:"cwd"`
+		Mode      string `json:"permissionMode"`
 		Message   struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
@@ -120,6 +122,9 @@ func (c *chatLog) take(line []byte) bool {
 	}
 	if l.Cwd != "" {
 		c.cwd = l.Cwd
+	}
+	if l.Mode != "" {
+		c.mode = l.Mode // the chat compares what it shows, so no change is reported here
 	}
 	content := l.Message.Content
 	if len(content) == 0 {
@@ -274,16 +279,14 @@ func engineAgent(block string) (Agent, bool) {
 	return best, found
 }
 
-// sendPrompt types text into the engine and presses Enter.
+// sendPrompt pastes text into the engine and presses Enter as one piece of
+// input (rex send --submit), so nothing can land between them and the lines
+// of a long prompt stay in one message.
 func sendPrompt(session, block, text string) error {
-	if strings.Contains(text, "\n") {
-		text = "\x1b[200~" + text + "\x1b[201~" // a paste, so the lines stay in one message
-	}
-	if out, err := exec.Command("rex", "send", "-s", session, "-b", block, text).CombinedOutput(); err != nil {
+	if out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", text).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
 	}
-	time.Sleep(120 * time.Millisecond)
-	return exec.Command("rex", "send-key", "-s", session, "-b", block, "enter").Run()
+	return nil
 }
 
 func sendKey(session, block, key string) {
@@ -296,6 +299,7 @@ func runChat(args []string) error {
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
 	attach := fs.String("block", "", "use the Claude Code already running in this pane instead of starting one")
 	cont := fs.Bool("continue", false, "continue the folder's most recent conversation")
+	asSurface := fs.Bool("surface", false, "show the chat as a live surface, drawn by Rune")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -343,6 +347,10 @@ func runChat(args []string) error {
 	surf, _ := json.Marshal(map[string]any{"session": rexSession(), "block": os.Getenv("REX_BLOCK"), "pid": os.Getpid()})
 	writeAtomic(sp, surf)
 	defer os.Remove(sp)
+
+	if *asSurface || os.Getenv("AGENTPAD_CHAT") == "surface" {
+		return runChatSurface(session, engine, dir)
+	}
 
 	s, done, err := openScreen("")
 	if err != nil {
