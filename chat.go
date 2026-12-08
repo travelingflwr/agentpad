@@ -409,6 +409,7 @@ func runChat(args []string) error {
 		dir, _ = filepath.Abs(rest[0])
 	}
 	session, engine := rexSession(), *attach // the engine's session and pane
+	owned := engine == "" // this chat starts its engine, and ends it when it closes
 	if engine != "" {
 		a, ok := engineAgent(engine)
 		if !ok || a.RexSession == "" {
@@ -436,9 +437,12 @@ func runChat(args []string) error {
 	surf, _ := json.Marshal(map[string]any{"session": rexSession(), "block": os.Getenv("REX_BLOCK"), "pid": os.Getpid()})
 	writeAtomic(sp, surf)
 	defer os.Remove(sp)
+	stop := engineStopper(owned, session, engine)
+	defer stop(true)
+	gone := engineGone(session, engine)
 
 	if *asSurface || os.Getenv("AGENTPAD_CHAT") == "surface" {
-		return runChatSurface(session, engine, dir)
+		return runChatSurface(session, engine, dir, stop, gone)
 	}
 
 	s, done, err := openScreen("")
@@ -628,6 +632,10 @@ func runChat(args []string) error {
 		select {
 		case sig := <-s.quit:
 			logf("chat for %s closed by %v", session, sig)
+			stop(false)
+			return nil
+		case <-gone:
+			logf("chat for %s closed: Claude Code quit", session)
 			return nil
 		case <-s.winch:
 			s.resize()
@@ -764,7 +772,7 @@ func runChat(args []string) error {
 				done()
 				os.Remove(sp)
 				logf("chat for %s closed with Ctrl+D", session)
-				fmt.Println("Claude Code keeps running in its own Rex session.")
+				stop(true)
 				os.Exit(0)
 			case k.is('d', modCtrl), k.is(keyDelete, 0):
 				ch.in.deleteForward()

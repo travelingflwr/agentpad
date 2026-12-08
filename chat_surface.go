@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -47,7 +48,7 @@ func chatSurfaceView() surfaceView {
 		{"id": "root", "component": "Column", "maxWidth": 0, "children": []string{"head", "log", "status", "trust", "composer", "meta", "controls"}},
 		{"id": "head", "component": "Text", "variant": "caption", "tone": "muted", "text": path("/title")},
 		{"id": "log", "component": "List", "items": path("/messages"), "template": "msg", "follow": "end", "copy": "text",
-			"empty": "Ask Claude anything. Enter sends, Shift+Enter starts a new line."},
+			"empty": "Ask Claude anything. Enter sends, Shift+Enter starts a new line, Ctrl+D closes."},
 		{"id": "msg", "component": "Column", "gap": 6, "children": []string{"m-user", "m-claude", "m-tool", "m-note"}},
 
 		{"id": "m-user", "component": "Row", "visible": path("user"), "children": []string{"m-user-dot", "m-user-text"}},
@@ -191,7 +192,7 @@ func toolLines(it *chatItem) []map[string]string {
 	return out
 }
 
-func runChatSurface(session, engine, dir string) error {
+func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-chan struct{}) error {
 	renderer, err := runeRenderer()
 	if err != nil {
 		return err
@@ -234,6 +235,7 @@ func runChatSurface(session, engine, dir string) error {
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- r.Wait() }()
+	hup := hangups()
 
 	c := &chatLog{byID: map[string]int{}, cwd: dir}
 	started := time.Now()
@@ -416,7 +418,24 @@ func runChatSurface(session, engine, dir string) error {
 	for {
 		select {
 		case err := <-exited:
+			// Ctrl+D or q in the renderer. If the pane is closing instead,
+			// a hangup arrives with it: end the engine without waiting.
+			select {
+			case <-hup:
+				stop(false)
+			case <-time.After(100 * time.Millisecond):
+			}
 			logf("chat surface %s closed (%v)", id, err)
+			return nil
+		case sig := <-hup:
+			logf("chat surface %s closed by %v", id, sig)
+			stop(false)
+			r.Process.Kill()
+			return nil
+		case <-gone:
+			logf("chat surface %s closed: Claude Code quit", id)
+			r.Process.Signal(syscall.SIGTERM)
+			<-exited
 			return nil
 		case err := <-sendErr:
 			if err != nil {
