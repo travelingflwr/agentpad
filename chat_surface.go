@@ -7,7 +7,7 @@ package main
 // (`rexpane surface --live`), and any other renderer that knows the catalog.
 //
 // What the renderer sends back are A2UI actions in surfaces/ID.events:
-// send (with the text), stop, terminal and trust. The document is rewritten
+// send (with the text), stop, mode and trust. The document is rewritten
 // whole on each change, so a renderer only ever reads a complete one.
 
 import (
@@ -74,13 +74,10 @@ func chatSurfaceView() surfaceView {
 			"placeholder": "Message Claude", "focus": true,
 			"submit": map[string]any{"event": map[string]any{"name": "send", "context": map[string]any{"text": path("/draft")}}}},
 
-		{"id": "controls", "component": "Row", "children": []string{"stop", "terminal"}},
-		{"id": "stop", "component": "Button", "visible": path("/busy"), "key": "escape", "child": "stop-label",
+		{"id": "controls", "component": "Row", "visible": path("/busy"), "children": []string{"stop"}},
+		{"id": "stop", "component": "Button", "key": "escape", "child": "stop-label",
 			"action": map[string]any{"event": map[string]any{"name": "stop"}}},
 		{"id": "stop-label", "component": "Text", "text": "Stop"},
-		{"id": "terminal", "component": "Button", "key": "ctrl+o", "child": "terminal-label",
-			"action": map[string]any{"event": map[string]any{"name": "terminal"}}},
-		{"id": "terminal-label", "component": "Text", "text": "Terminal"},
 	}}
 	view.Compact = append(view.Compact, chatMetaView()...)
 	return view
@@ -213,7 +210,7 @@ func runChatSurface(session, engine, dir string) error {
 		Why: "A conversation with Claude Code in " + project + ".", MadeBy: map[string]string{"agent": "agentpad"},
 		Data: data, View: chatSurfaceView(),
 		Actions: map[string]surfaceAction{"send": {Label: "Send"}, "stop": {Label: "Stop"},
-			"terminal": {Label: "Terminal"}, "trust": {Label: "Trust this folder"}}}
+			"trust": {Label: "Trust this folder"}}}
 	raw, _ := json.Marshal(doc)
 	var m map[string]any
 	json.Unmarshal(raw, &m)
@@ -365,8 +362,6 @@ func runChatSurface(session, engine, dir string) error {
 				go sendKey(session, engine, "escape")
 				flash = "Interrupting…"
 			}
-		case "terminal":
-			focusBlock("", session, engine)
 		case "mode":
 			if haveAgent && agent.State != stWaiting {
 				go sendKey(session, engine, "shift+tab")
@@ -458,7 +453,7 @@ func chatSurfaceDoc(transcript string) surfaceDoc {
 			"status": "", "statusTone": "muted", "hasStatus": false, "busy": false, "trustAsk": false},
 		View: chatSurfaceView(),
 		Actions: map[string]surfaceAction{"send": {Label: "Send"}, "stop": {Label: "Stop"},
-			"terminal": {Label: "Terminal"}, "trust": {Label: "Trust this folder"}}}
+			"trust": {Label: "Trust this folder"}}}
 }
 
 // chatMeta is the block under the composer, from what Claude Code tells its
@@ -498,7 +493,7 @@ func chatMeta(sessionID, mode, host string) map[string]any {
 			json.Unmarshal(raw, &st)
 		}
 	}
-	m["model"] = "✱ " + orDefault(st.Model.Name, "Claude")
+	m["model"] = orDefault(st.Model.Name, "Claude")
 	if st.Effort.Level != "" {
 		m["effort"] = "· " + strings.ToUpper(st.Effort.Level[:1]) + st.Effort.Level[1:]
 	}
@@ -563,14 +558,20 @@ func chatMetaView() []map[string]any {
 	}
 	return []map[string]any{
 		{"id": "meta", "component": "Column", "gap": 3, "children": []string{"meta-1", "meta-2", "meta-3"}},
-		{"id": "meta-1", "component": "Row", "children": []string{"meta-model", "meta-effort", "meta-ctx", "meta-bar", "meta-pct", "meta-tokens"}},
+		// The ✱ stands on its own so the machine's name can start under the model's: a ghost
+		// ✱ (room, no ink) goes before it, as Claude Code's own status line indents it.
+		{"id": "meta-1", "component": "Row", "children": []string{"meta-name", "meta-effort", "meta-ctx", "meta-bar", "meta-pct", "meta-tokens"}},
+		{"id": "meta-name", "component": "Row", "gap": 4, "fit": true, "children": []string{"meta-star", "meta-model"}},
+		{"id": "meta-star", "component": "Text", "variant": "label", "tone": "attention", "text": "✱"},
 		t("meta-model", "/meta/model", map[string]any{"tone": "attention", "variant": "label"}),
 		t("meta-effort", "/meta/effort", nil),
 		t("meta-ctx", "/meta/ctxLabel", map[string]any{"align": "end", "visible": path("/meta/hasCtx")}),
 		{"id": "meta-bar", "component": "Meter", "value": path("/meta/ctx"), "tone": path("/meta/ctxTone"), "visible": path("/meta/hasCtx")},
 		t("meta-pct", "/meta/ctxPct", map[string]any{"tone": path("/meta/ctxTone"), "variant": "label", "visible": path("/meta/hasCtx")}),
 		t("meta-tokens", "/meta/ctxTokens", map[string]any{"visible": path("/meta/hasCtx")}),
-		{"id": "meta-2", "component": "Row", "children": []string{"meta-host", "meta-limits"}},
+		{"id": "meta-2", "component": "Row", "children": []string{"meta-hostname", "meta-limits"}},
+		{"id": "meta-hostname", "component": "Row", "gap": 4, "fit": true, "children": []string{"meta-indent", "meta-host"}},
+		{"id": "meta-indent", "component": "Text", "variant": "label", "ghost": true, "text": "✱"},
 		t("meta-host", "/meta/host", nil),
 		t("meta-limits", "/meta/limits", map[string]any{"align": "end", "visible": path("/meta/hasLimits")}),
 		// Shift+Tab cycles Claude Code's mode, as in its own terminal; the line shows the mode.
