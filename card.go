@@ -401,19 +401,20 @@ var startCard = func(session string) error {
 	return cmd.Process.Release()
 }
 
-// watchingAgent reports whether you're looking at the agent as its turn
-// ends, in any Rex app, the iPad's too: at its pane, or at its agentpad
-// chat. You've just read the reply, so the turn gets the local card. A
-// variable, so tests can stand in for Rex.
+// watchingAgent reports whether you're looking at the agent's pane as its
+// turn ends, in any Rex app, the iPad's too. You've just read the reply, so
+// the turn gets the local card. An agent with an agentpad chat always gets
+// a model card: there the card's suggestions are the point, and you're
+// nearly always looking at the chat. A variable, so tests can stand in for
+// Rex.
 var watchingAgent = func(a Agent) bool {
 	if a.RexSession == "" {
 		return false
 	}
-	watched := watchedSessions("")
-	if chat, ok := chatSurface(a.RexSession); ok && lookingAt(chat.Session, chat.Block, watched) {
-		return true
+	if _, ok := chatSurface(a.RexSession); ok {
+		return false
 	}
-	return lookingAt(a.RexSession, a.RexBlock, watched)
+	return lookingAt(a.RexSession, a.RexBlock, watchedSessions(""))
 }
 
 // runCard is `agentpad card SESSION`: make the card for the session's
