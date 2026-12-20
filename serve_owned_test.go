@@ -255,4 +255,15 @@ func TestNewAgentInAWorktree(t *testing.T) {
 	if !strings.Contains(string(b), `"worktree":"nod-fix-the-login-redirect-`) {
 		t.Errorf("no worktree in %s", b)
 	}
+	ex, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if strings.Count(string(ex), "/.claude/worktrees/") != 1 {
+		t.Errorf("exclude: %q", ex)
+	}
+	excludeWorktrees(dir) // again: no second line
+	if ex, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude")); strings.Count(string(ex), "/.claude/worktrees/") != 1 {
+		t.Errorf("exclude after a second time: %q", ex)
+	}
+	if p := (Agent{Cwd: dir + "/.claude/worktrees/nod-x-1234"}).Project(); p != filepath.Base(dir) {
+		t.Errorf("project of a worktree: %q", p)
+	}
 }
