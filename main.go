@@ -27,6 +27,8 @@ const usage = `agentpad: Claude Code, at home in Rex
   agentpad render (sheet|board) -o FILE   draw a demo picture, for checking the look
   agentpad notice ID < notice.json        show a notice on Nod (title, project, text, lines);
                                           agentpad notice --clear ID takes it back
+  agentpad card SESSION                   write the turn card for a session's finished turn
+                                          (the Stop hook runs it; AGENTPAD_CARDS=off|local)
   agentpad surface [REQUEST.json]         a request as a live surface (A2UI, catalog
                                           live-surfaces/1), for any renderer
   agentpad surface board                  the agent board as a live surface
@@ -80,6 +82,8 @@ func main() {
 		err = runNotice(args)
 	case "surface":
 		err = runSurface(args)
+	case "card":
+		err = runCard(args)
 	case "version", "-v", "--version":
 		fmt.Println("agentpad", version)
 		return

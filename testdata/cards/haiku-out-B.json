@@ -1,0 +1,42 @@
+{
+ "subtype": "success",
+ "is_error": false,
+ "result": "{\"points\":[{\"kind\":\"done\",\"text\":\"Fixed the login redirect test; `go test ./auth` now passes.\"},{\"kind\":\"warning\",\"text\":\"Full suite failed before the fix and has not run since.\"},{\"kind\":\"info\",\"text\":\"Two files remain uncommitted on fix-login; no PR exists yet.\"},{\"kind\":\"question\",\"text\":\"Do you want me to commit on fix-login or open a PR?\"}],\"suggestions\":[{\"text\":\"Run the full suite, then commit on fix-login\",\"command\":\"\"},{\"text\":\"Open a PR instead of committing\",\"command\":\"\"}],\"done\":0.3}",
+ "structured_output": {
+  "points": [
+   {
+    "kind": "done",
+    "text": "Fixed the login redirect test; `go test ./auth` now passes."
+   },
+   {
+    "kind": "warning",
+    "text": "Full suite failed before the fix and has not run since."
+   },
+   {
+    "kind": "info",
+    "text": "Two files remain uncommitted on fix-login; no PR exists yet."
+   },
+   {
+    "kind": "question",
+    "text": "Do you want me to commit on fix-login or open a PR?"
+   }
+  ],
+  "suggestions": [
+   {
+    "text": "Run the full suite, then commit on fix-login",
+    "command": ""
+   },
+   {
+    "text": "Open a PR instead of committing",
+    "command": ""
+   }
+  ],
+  "done": 0.3
+ },
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 2196,
+  "cache_read_input_tokens": 0,
+  "output_tokens": 1226
+ }
+}

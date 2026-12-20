@@ -1,0 +1,42 @@
+{
+ "subtype": "success",
+ "is_error": false,
+ "result": "{\"points\":[{\"kind\":\"done\",\"text\":\"Login redirect test fixed; `go test ./auth` now passes.\"},{\"kind\":\"info\",\"text\":\"Fix reads `next` before the cookie refresh, with a new refresh test.\"},{\"kind\":\"warning\",\"text\":\"Full test suite not rerun after the fix.\"},{\"kind\":\"question\",\"text\":\"Commit on fix-login, or open a PR? Changes are uncommitted.\"}],\"suggestions\":[{\"text\":\"Commit this on fix-login\",\"command\":\"\"},{\"text\":\"Open a PR from fix-login\",\"command\":\"\"}],\"done\":0.3}",
+ "structured_output": {
+  "points": [
+   {
+    "kind": "done",
+    "text": "Login redirect test fixed; `go test ./auth` now passes."
+   },
+   {
+    "kind": "info",
+    "text": "Fix reads `next` before the cookie refresh, with a new refresh test."
+   },
+   {
+    "kind": "warning",
+    "text": "Full test suite not rerun after the fix."
+   },
+   {
+    "kind": "question",
+    "text": "Commit on fix-login, or open a PR? Changes are uncommitted."
+   }
+  ],
+  "suggestions": [
+   {
+    "text": "Commit this on fix-login",
+    "command": ""
+   },
+   {
+    "text": "Open a PR from fix-login",
+    "command": ""
+   }
+  ],
+  "done": 0.3
+ },
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 2196,
+  "output_tokens": 1040
+ }
+}
