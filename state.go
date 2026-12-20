@@ -162,6 +162,21 @@ func loadAgents() []Agent {
 func forgetAgent(session string) {
 	os.Remove(agentPath(session))
 	os.Remove(agentPath(session) + ".lock")
+	os.Remove(cardPath(session))
+	os.Remove(pendingPath(session))
+}
+
+// loadAgent reads one session's record.
+func loadAgent(session string) (Agent, bool) {
+	data, err := os.ReadFile(agentPath(session))
+	if err != nil {
+		return Agent{}, false
+	}
+	var a Agent
+	if json.Unmarshal(data, &a) != nil || a.SessionID == "" {
+		return Agent{}, false
+	}
+	return a, true
 }
 
 // pruneAgents forgets sessions that ended over an hour ago, or that haven't
