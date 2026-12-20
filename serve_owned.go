@@ -308,6 +308,13 @@ func (o *ownedSet) pump(s *server, a *ownedAgent) {
 				o.mu.Lock()
 				delete(o.agents, a.session)
 				o.mu.Unlock()
+				// Gone without its SessionEnd hook (killed, say): nothing is
+				// running or asking any more.
+				updateAgent(a.session, func(ag *Agent) {
+					if ag.State == stWorking || ag.State == stWaiting {
+						ag.State, ag.Waiting, ag.Activity = stIdle, 0, ""
+					}
+				})
 				go s.refresh()
 				return
 			}
