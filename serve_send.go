@@ -91,10 +91,10 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request, d device) {
 		case a.State == stWaiting:
 			reply(http.StatusConflict, "busy", "It's asking you something first")
 			return
-		case a.State == stEnded, a.State == "":
+		case a.State == stEnded && !a.Owned, a.State == "":
 			reply(http.StatusConflict, "gone", "That session has ended")
 			return
-		case a.RexSession == "" || a.RexBlock == "":
+		case !a.Owned && (a.RexSession == "" || a.RexBlock == ""):
 			reply(http.StatusConflict, "gone", "That session isn't in Rex")
 			return
 		}
@@ -102,6 +102,16 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request, d device) {
 	entry["chars"] = len([]rune(text))
 	if strings.HasPrefix(text, "!") {
 		reply(http.StatusBadRequest, "shell", "Shell commands (!) can't be sent from a phone")
+		return
+	}
+	if a.Owned {
+		entry["owned"] = true
+		if _, err := s.owned.send(s, a, text); err != nil {
+			reply(http.StatusBadGateway, "failed", "Couldn't reach the agent: "+err.Error())
+			return
+		}
+		reply(http.StatusOK, "sent", "")
+		go s.refresh()
 		return
 	}
 	if err := typeIntoPane(a.RexSession, a.RexBlock, text); err != nil {

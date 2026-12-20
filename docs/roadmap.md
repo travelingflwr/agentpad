@@ -153,6 +153,14 @@ not, and decide how much of agentpad stays in Go.
 - Every send waits 1.5 s with an Undo: Esc on the Mac, a button in Nod.
 - A send waits while the agent is asking something (as chat already does).
 
+Status (2026-12-20, branch `owned-agents`): the bridge side is built.
+`GET /v1/folders` lists where agents have worked lately; `POST /v1/agents`
+starts an owned agent in one of them, from a trusted device only. Its
+approvals and questions become ordinary request files, so the phone and push
+work unchanged, and sends to it go to its engine, resuming the session if
+the engine was stopped (after 30 minutes idle, or a bridge restart). Not yet:
+the worktree choice, and an interrupt from the phone.
+
 ### 3. Inbox
 `agentpad inbox` (docked, floating, or as a live surface): requests and
 finished cards in one list, newest first. 1/2/3 answer a question or send a

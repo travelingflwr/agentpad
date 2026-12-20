@@ -48,6 +48,10 @@ type Agent struct {
 	Opened     time.Time   `json:"opened"`               // when the session began
 	Tasks      []agentTask `json:"tasks,omitempty"`      // Claude's own task list, when it keeps one
 	EndReason  string      `json:"end_reason,omitempty"` // why Claude Code said it ended
+	// Owned is set for a session agentpad-engine runs (serve_owned.go). Kept
+	// in its own marker file, which the bridge writes, so a hook from an older
+	// agentpad can't lose it.
+	Owned bool `json:"-"`
 
 	// Card is the finished turn's card, when the agent is idle and has one.
 	// Kept in its own file (card.go), so it's never saved in the record.
@@ -150,6 +154,7 @@ func loadAgents() []Agent {
 		if strings.HasSuffix(p, ".card.json") || json.Unmarshal(data, &a) != nil || a.SessionID == "" {
 			continue
 		}
+		applyOwned(&a)
 		if c, ok := loadCard(a.SessionID); ok && a.State == stIdle {
 			a.Card = &c
 		}
@@ -172,6 +177,7 @@ func forgetAgent(session string) {
 	os.Remove(agentPath(session) + ".lock")
 	os.Remove(cardPath(session))
 	os.Remove(pendingPath(session))
+	os.Remove(ownedPath(session))
 }
 
 // loadAgent reads one session's record.
@@ -184,7 +190,30 @@ func loadAgent(session string) (Agent, bool) {
 	if json.Unmarshal(data, &a) != nil || a.SessionID == "" {
 		return Agent{}, false
 	}
+	applyOwned(&a)
 	return a, true
+}
+
+func ownedPath(session string) string {
+	return filepath.Join(agentsDir(), safeName(session)+".owned")
+}
+
+// markOwned records that agentpad-engine runs this session.
+func markOwned(session string) error {
+	if err := os.MkdirAll(agentsDir(), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(ownedPath(session), nil, 0o600)
+}
+
+// applyOwned sets Owned from the marker. An owned session that ended is
+// one whose idle engine agentpad stopped: the next message resumes it, so
+// to you it's still there, idle.
+func applyOwned(a *Agent) {
+	a.Owned = fileExists(ownedPath(a.SessionID))
+	if a.Owned && a.State == stEnded {
+		a.State, a.Waiting, a.Activity = stIdle, 0, ""
+	}
 }
 
 // pruneAgents forgets sessions that ended over an hour ago, or that haven't
