@@ -56,6 +56,8 @@ func init() {
 		case "decide", "answer":
 			emit(map[string]any{"type": "settled", "id": c["id"]})
 			emit(map[string]any{"type": "result", "ok": true})
+		case "interrupt":
+			emit(map[string]any{"type": "interrupted"})
 		case "stop":
 			os.Exit(0)
 		}

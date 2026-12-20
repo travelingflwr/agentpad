@@ -222,6 +222,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
 	mux.HandleFunc("POST /v1/agents/{session}/send", s.auth(s.handleSend))
 	mux.HandleFunc("GET /v1/folders", s.auth(s.handleFolders))
+	mux.HandleFunc("POST /v1/agents/{session}/interrupt", s.auth(s.handleInterrupt))
 	mux.HandleFunc("POST /v1/agents", s.auth(s.handleNewAgent))
 	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
 	mux.HandleFunc("POST /v1/surfaces/{id}/action", s.auth(s.handleSurfaceAction))

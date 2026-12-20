@@ -333,6 +333,11 @@ func (o *ownedSet) pump(s *server, a *ownedAgent) {
 				o.mu.Lock()
 				a.busy, a.last = false, time.Now()
 				o.mu.Unlock()
+				if ev.Type == "interrupted" {
+					// No Stop hook runs after an interruption.
+					markInterrupted(a.session)
+					go s.refresh()
+				}
 			}
 		case <-idle.C:
 			o.mu.Lock()
