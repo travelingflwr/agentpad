@@ -5,7 +5,7 @@
 // agentpad never sees an SDK type, only the events below.
 //
 // Commands in:
-//   {"type":"start","cwd":DIR,"claude":PATH?,"resume":SESSION?,"model":M?}
+//   {"type":"start","cwd":DIR,"claude":PATH?,"resume":SESSION?,"model":M?,"worktree":NAME?}
 //   {"type":"send","text":T}
 //   {"type":"interrupt"}
 //   {"type":"decide","id":ID,"allow":BOOL,"always":BOOL?,"message":M?}   answers a "permission"
@@ -23,7 +23,7 @@ import { query, type PermissionUpdate, type CanUseTool, type PermissionResult, t
 import { createInterface } from "node:readline";
 
 type Cmd =
-  | { type: "start"; cwd: string; claude?: string; resume?: string; model?: string }
+  | { type: "start"; cwd: string; claude?: string; resume?: string; model?: string; worktree?: string }
   | { type: "send"; text: string }
   | { type: "interrupt" }
   | { type: "decide"; id: string; allow: boolean; always?: boolean; message?: string }
@@ -112,6 +112,8 @@ function start(c: Extract<Cmd, { type: "start" }>) {
       includePartialMessages: true,
       canUseTool,
       env: ownedEnv(),
+      // Claude Code makes the worktree and works in it (claude --worktree NAME).
+      extraArgs: c.worktree ? { worktree: c.worktree } : undefined,
       stderr: (s) => process.stderr.write(s),
     },
   });

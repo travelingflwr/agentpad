@@ -24,6 +24,7 @@ type engineEvent struct {
 	OK        bool            `json:"ok"`
 	Error     bool            `json:"error"`
 	Session   string          `json:"session"`
+	Cwd       string          `json:"cwd"`
 	Message   string          `json:"message"`
 	Questions json.RawMessage `json:"questions"`
 	// A permission request's tool input and Claude Code's suggestions for
