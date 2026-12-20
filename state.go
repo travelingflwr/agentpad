@@ -48,6 +48,10 @@ type Agent struct {
 	Opened     time.Time   `json:"opened"`               // when the session began
 	Tasks      []agentTask `json:"tasks,omitempty"`      // Claude's own task list, when it keeps one
 	EndReason  string      `json:"end_reason,omitempty"` // why Claude Code said it ended
+
+	// Card is the finished turn's card, when the agent is idle and has one.
+	// Kept in its own file (card.go), so it's never saved in the record.
+	Card *Card `json:"-"`
 }
 
 type agentTask struct {
@@ -143,9 +147,13 @@ func loadAgents() []Agent {
 			continue
 		}
 		var a Agent
-		if json.Unmarshal(data, &a) == nil && a.SessionID != "" {
-			out = append(out, a)
+		if strings.HasSuffix(p, ".card.json") || json.Unmarshal(data, &a) != nil || a.SessionID == "" {
+			continue
 		}
+		if c, ok := loadCard(a.SessionID); ok && a.State == stIdle {
+			a.Card = &c
+		}
+		out = append(out, a)
 	}
 	rank := map[agentState]int{stWaiting: 0, stWorking: 1, stIdle: 2, stEnded: 3}
 	sort.SliceStable(out, func(i, j int) bool {

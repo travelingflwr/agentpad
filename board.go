@@ -50,6 +50,7 @@ func runBoard(args []string) error {
 	defer slow.Stop()
 	status := ""
 	statusUntil := time.Time{}
+	var queued *queuedSend // a suggestion waiting out its Undo
 
 	draw := func() {
 		lay := layoutBoard(s)
@@ -134,6 +135,17 @@ func runBoard(args []string) error {
 			s.saveSnapshot("board", "sel")
 		case <-poll.C:
 			s.recheck()
+			if queued != nil && queued.due(time.Now()) {
+				q := *queued
+				queued = nil
+				if err := q.send(); err != nil {
+					say(err.Error())
+				} else {
+					say("Sent to " + q.Project)
+				}
+				draw()
+				continue
+			}
 			if st := stampDir(); st != dirStamp {
 				dirStamp = st
 				reload()
@@ -176,9 +188,30 @@ func runBoard(args []string) error {
 				continue
 			}
 			k := ev.key
+			if queued != nil && (k.is(keyEscape, 0) || k.is('u', 0)) {
+				queued = nil
+				say("Not sent")
+				draw()
+				continue
+			}
 			switch {
 			case k.is('q', 0), k.is(keyEscape, 0), k.is('c', modCtrl):
 				return nil
+			case k.is('1', 0), k.is('2', 0):
+				if sel >= len(agents) {
+					continue
+				}
+				i := 0
+				if k.is('2', 0) {
+					i = 1
+				}
+				q, err := queueSuggestion(agents[sel].SessionID, i, time.Now())
+				if err != nil {
+					say(err.Error())
+				} else {
+					queued = &q
+					status, statusUntil = q.sending(), q.At.Add(time.Second)
+				}
 			case k.is('j', 0), k.is(keyDown, 0):
 				sel++
 			case k.is('k', 0), k.is(keyUp, 0):
@@ -220,6 +253,9 @@ func agentsKey(agents []Agent) string {
 	var b strings.Builder
 	for _, a := range agents {
 		fmt.Fprintf(&b, "%s%d;", a.SessionID, a.Updated.UnixNano())
+		if a.Card != nil {
+			fmt.Fprintf(&b, "c%d;", a.Card.Made.UnixNano())
+		}
 	}
 	return b.String()
 }
@@ -345,6 +381,10 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 			line2 += ": " + a.Said
 		}
 		line2Col = r.pal.gray
+		if a.Card != nil {
+			p := leadPoint(*a.Card)
+			line2, line2Col = p.Text, pointColor(r, p.Kind)
+		}
 	default:
 		r.fillCircle(img, cx, cy, 6, r.tinted(r.pal.text, 0.15))
 		line2, line2Col = "Ended", r.pal.faint
@@ -377,10 +417,46 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 	r.text(img, name, textX, l1, 14, true, r.pal.text, maxW-aw-10)
 	r.text(img, line2, textX, l2, 12.5, a.State == stWaiting, line2Col, maxW)
 	switch {
+	case a.Card != nil && len(a.Card.Suggestions) > 0:
+		drawSuggestions(r, img, a.Card.Suggestions, textX, l3, maxW)
 	case hasPlan && plan.current != "" && a.State != stEnded:
 		r.text(img, plan.current, textX, l3, 11.5, false, r.pal.gray, maxW)
 	case a.Prompt != "":
 		r.text(img, "“"+a.Prompt+"”", textX, l3, 11.5, false, r.pal.faint, maxW)
+	}
+}
+
+// pointColor is how a card's point reads on the board: a failure in red,
+// what needs you in amber, the rest quiet.
+func pointColor(r *renderer, kind string) color.RGBA {
+	switch kind {
+	case "error":
+		return r.red()
+	case "question", "action":
+		return r.amber()
+	}
+	return r.pal.gray
+}
+
+// drawSuggestions draws a card's suggestions on one line, each after the
+// key that sends it: 1 and 2.
+func drawSuggestions(r *renderer, img *image.RGBA, sugs []CardSuggestion, x, y, maxW float64) {
+	end := x + maxW
+	for i, s := range sugs {
+		label := s.Text
+		if s.Command != "" {
+			label = s.Command
+		}
+		if end-x < 60 {
+			return
+		}
+		key := fmt.Sprint(i + 1)
+		m := r.mono()
+		r.fillRoundRect(img, x, y-10, x+14, y+3, 3.5, r.tinted(r.pal.text, 0.12))
+		kw := m.width(key, 10, true)
+		m.drawRaw(img, key, x+7-kw/2, y-0.5, 10, true, r.pal.text)
+		x += 20
+		x += r.text(img, label, x, y, 11.5, false, r.pal.gray, min(end-x, maxW/float64(len(sugs))-26)) + 14
 	}
 }
 

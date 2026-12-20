@@ -513,6 +513,7 @@ type apiAgent struct {
 	Cost   *apiCost   `json:"cost,omitempty"`
 	Trail  []apiTrail `json:"trail,omitempty"` // recent activity, newest first
 	Ports  []int      `json:"ports,omitempty"`
+	Card   *Card      `json:"card,omitempty"` // the finished turn's card (card.go)
 
 	// Where it runs in Rex, so an app on the Mac can go to its pane.
 	RexSession string `json:"rex_session,omitempty"`
@@ -792,6 +793,7 @@ func buildSnapshot(host string) apiSnapshot {
 		if c, ok := contextOf(a); ok {
 			aa.Context = &c
 		}
+		aa.Card = a.Card
 		addStory(&aa, a)
 		snap.Agents = append(snap.Agents, aa)
 	}

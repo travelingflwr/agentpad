@@ -41,12 +41,31 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 				break
 			}
 		}
+		// A finished turn with a card: its lead point, and its suggestions.
+		var sugs []map[string]any
+		if a.State == stIdle && a.Card != nil && len(a.Card.Points) > 0 {
+			p := leadPoint(*a.Card)
+			doing = p.Text
+			switch p.Kind {
+			case "error":
+				tone, state = "error", "Done, failed"
+			case "question", "action":
+				tone, state = "attention", "Your move"
+			}
+			for i, s := range a.Card.Suggestions {
+				label := s.Text
+				if s.Command != "" {
+					label = s.Command
+				}
+				sugs = append(sugs, map[string]any{"label": label, "session": a.SessionID, "index": i})
+			}
+		}
 		project := a.Project
 		if a.Branch != "" {
 			project += " · " + a.Branch
 		}
 		item := map[string]any{"session": a.SessionID, "project": project, "tone": tone, "state": state,
-			"doing": oneLine(doing, 160)}
+			"doing": oneLine(doing, 160), "suggestions": sugs}
 		if !a.Updated.IsZero() {
 			item["updated"] = a.Updated.UTC().Format(time.RFC3339)
 		}
@@ -81,9 +100,15 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 			{"id": "summary", "component": "Text", "tone": "muted", "text": path("/summary")},
 			{"id": "line", "component": "Divider"},
 			{"id": "agents", "component": "List", "items": path("/agents"), "template": "agent-item", "empty": "Nothing running."},
+			{"id": "agent-item", "component": "Column", "gap": 6, "children": []string{"agent-open", "agent-sugs"}},
 			// The whole row is the button: tapping it opens that agent.
-			{"id": "agent-item", "component": "Button", "variant": "plain", "child": "agent",
+			{"id": "agent-open", "component": "Button", "variant": "plain", "child": "agent",
 				"action": map[string]any{"event": map[string]any{"name": "open", "context": map[string]any{"session": path("session")}}}},
+			// A finished turn's suggestions, ready to send.
+			{"id": "agent-sugs", "component": "List", "items": path("suggestions"), "template": "sug-item"},
+			{"id": "sug-item", "component": "Button", "child": "sug-label",
+				"action": map[string]any{"event": map[string]any{"name": "send", "context": map[string]any{"session": path("session"), "index": path("index")}}}},
+			{"id": "sug-label", "component": "Text", "text": path("label")},
 			{"id": "agent", "component": "Column", "gap": 3, "children": []string{"agent-head", "agent-doing"}},
 			{"id": "agent-head", "component": "Row", "children": []string{"agent-dot", "agent-project", "agent-state", "agent-when"}},
 			{"id": "agent-dot", "component": "Dot", "tone": path("tone")},
@@ -94,6 +119,8 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 		}},
 		// open has no answer: it doesn't end the surface, it asks the host to
 		// show that agent (focus its pane on the Mac, its page in Nod).
-		Actions: map[string]surfaceAction{"open": {Label: "Open"}},
+		// send has no answer either: it sends a suggestion to that agent,
+		// after a moment in which it can be taken back.
+		Actions: map[string]surfaceAction{"open": {Label: "Open"}, "send": {Label: "Send"}},
 	}
 }
