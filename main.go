@@ -51,6 +51,7 @@ func main() {
 		fmt.Print(usage)
 		return
 	}
+	findRex()
 	var err error
 	args := os.Args[2:]
 	switch os.Args[1] {
