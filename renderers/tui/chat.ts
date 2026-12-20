@@ -59,6 +59,8 @@ type Msg = {
   claude?: boolean
   tool?: boolean
   note?: boolean
+  card?: boolean
+  points?: { kind: string; text: string }[]
   text?: string
   title?: string
   tone?: string
@@ -73,7 +75,19 @@ type Data = {
   hasStatus?: boolean
   busy?: boolean
   trustAsk?: boolean
+  suggestions?: { index: number; text: string }[]
+  hasSugs?: boolean
+  queued?: boolean
   meta?: Meta
+}
+
+// Tab puts the finished turn's suggestions in the box, one after another.
+function nextSuggestion(): string | null {
+  const sugs = doc.data?.hasSugs ? (doc.data.suggestions ?? []) : []
+  if (sugs.length === 0) return null
+  const at = sugs.findIndex((s) => s.text === draft)
+  if (draft !== "" && at < 0) return null
+  return sugs[(at + 1) % sugs.length].text
 }
 
 let doc: { id?: string; data?: Data } = {}
@@ -135,10 +149,12 @@ function view(frame: Frame) {
     (root) => {
       const fieldRows = Math.min(6, Math.max(1, root.api.rows(inner - 4)))
       const statusRows = d.hasStatus || d.trustAsk ? 1 : 0
-      const [head, log, status, box, meta1, meta2] = split(frame.rect, "rows", [
+      const sugs = d.hasSugs && (draft === "" || (d.suggestions ?? []).some((s) => s.text === draft)) ? (d.suggestions ?? []) : []
+      const [head, log, status, sugRow, box, meta1, meta2] = split(frame.rect, "rows", [
         1,
         -1,
         statusRows,
+        sugs.length > 0 ? 1 : 0,
         fieldRows + 2,
         1,
         1,
@@ -188,6 +204,18 @@ function view(frame: Frame) {
         text(frame, pad, status.y, truncate(spin + (d.status ?? ""), inner), st(tone))
       }
 
+      // The suggestions, Tab to take one.
+      if (sugs.length > 0) {
+        let sx = text(frame, pad, sugRow.y, "tab ", st(dim))
+        for (const s of sugs) {
+          const on = s.text === draft
+          const label = ` ${truncate(s.text, 40)} `
+          if (sx + widthOf(label) > pad + inner) break
+          sx = text(frame, sx, sugRow.y, label, st(on ? claude : ink, { bold: on, inverse: on }))
+          sx += 1
+        }
+      }
+
       // Claude Code's status line: model, effort and context; machine and limits.
       let x = text(frame, pad, meta1.y, "✱ ", st(claude))
       x = text(frame, x, meta1.y, String(meta.model ?? ""), st(claude, { bold: true }))
@@ -225,6 +253,22 @@ function render(
     ])
   }
   if (m.claude) return md.lines(m.text ?? "", width)
+  if (m.card) {
+    const kind: Record<string, string> = {
+      done: tones.success, error: tones.error, question: tones.warning,
+      action: tones.warning, warning: tones.warning, waiting: claude,
+    }
+    const out: Line[] = []
+    for (const p of m.points ?? []) {
+      for (const [i, l] of wrap(p.text, width - 4).entries()) {
+        out.push([
+          { text: i === 0 ? "  ◆ " : "    ", style: st(kind[p.kind] ?? dim) },
+          { text: l, style: st(p.kind === "done" || p.kind === "info" ? dim : ink) },
+        ])
+      }
+    }
+    return out
+  }
   if (m.tool) {
     const out: Line[] = [
       [
@@ -259,6 +303,18 @@ const app = runApp({
     if (matchesShortcut(key, "ctrl+c")) {
       draft = ""
       return true
+    }
+    if (matchesShortcut(key, "escape") && doc.data?.queued) {
+      emit("undo")
+      return true
+    }
+    if (matchesShortcut(key, "tab")) {
+      const next = nextSuggestion()
+      if (next !== null) {
+        draft = next
+        app.redraw()
+        return true
+      }
     }
     if (matchesShortcut(key, "escape") && doc.data?.busy) {
       emit("stop")
