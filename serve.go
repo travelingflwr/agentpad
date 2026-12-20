@@ -176,6 +176,8 @@ type server struct {
 	localHash string // the local token's hash (serve_local.go)
 
 	live *liveTracker // serve_live.go
+
+	owned ownedSet // serve_owned.go
 }
 
 func serve(port int, demo bool) error {
@@ -219,6 +221,8 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("GET /v1/agents/{session}", s.auth(s.handleAgent))
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
 	mux.HandleFunc("POST /v1/agents/{session}/send", s.auth(s.handleSend))
+	mux.HandleFunc("GET /v1/folders", s.auth(s.handleFolders))
+	mux.HandleFunc("POST /v1/agents", s.auth(s.handleNewAgent))
 	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
 	mux.HandleFunc("POST /v1/surfaces/{id}/action", s.auth(s.handleSurfaceAction))
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
@@ -301,6 +305,7 @@ func serve(port int, demo bool) error {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+	s.owned.stopAll()
 	return nil
 }
 
@@ -537,6 +542,9 @@ type apiAgent struct {
 	RexSession string `json:"rex_session,omitempty"`
 	RexBlock   string `json:"rex_block,omitempty"`
 	RexServer  string `json:"rex_server,omitempty"`
+	// Owned is set for an agent agentpad runs itself (serve_owned.go): it
+	// has no pane, and messages go to its engine.
+	Owned bool `json:"owned,omitempty"`
 }
 
 type apiLine struct {
@@ -829,6 +837,7 @@ func addStory(aa *apiAgent, a Agent) {
 	st := storyOf(a.Transcript)
 	aa.Cwd = a.Cwd
 	aa.RexSession, aa.RexBlock, aa.RexServer = a.RexSession, a.RexBlock, a.RexServer
+	aa.Owned = a.Owned
 	aa.Recap = clip(st.Recap, 1000)
 	aa.PR = st.PR
 	aa.Files = st.Files

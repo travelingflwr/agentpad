@@ -19,6 +19,7 @@ type queuedSend struct {
 	Session string
 	Project string
 	Text    string
+	Index   int       // which of the card's suggestions
 	Turn    time.Time // the card's turn: the send goes only if it's still current
 	At      time.Time // when it goes
 }
@@ -42,7 +43,7 @@ func queueSuggestion(session string, i int, now time.Time) (queuedSend, error) {
 	if s.Command != "" {
 		text = s.Command
 	}
-	return queuedSend{Session: session, Project: a.Project(), Text: text, Turn: c.Turn, At: now.Add(sendDelay)}, nil
+	return queuedSend{Session: session, Project: a.Project(), Text: text, Index: i, Turn: c.Turn, At: now.Add(sendDelay)}, nil
 }
 
 func canSend(a Agent) error {
@@ -51,9 +52,9 @@ func canSend(a Agent) error {
 		return errors.New("It's working: wait until it's done")
 	case a.State == stWaiting:
 		return errors.New("It's asking you something first")
-	case a.State != stIdle:
+	case a.State != stIdle && !(a.Owned && a.State == stEnded):
 		return errors.New("That session has ended")
-	case a.RexSession == "" || a.RexBlock == "":
+	case !a.Owned && (a.RexSession == "" || a.RexBlock == ""):
 		return errors.New("That session isn't in Rex")
 	}
 	return nil
@@ -81,6 +82,13 @@ func (q queuedSend) send() error {
 	}
 	if err := canSend(a); err != nil {
 		return fmt.Errorf("Not sent: %s", lowerFirst(err.Error()))
+	}
+	if a.Owned {
+		// Only the bridge can reach the engine that runs it.
+		if err := sendOwnedSuggestion(q.Session, q.Index, q.Turn); err != nil {
+			return fmt.Errorf("Not sent: %v", err)
+		}
+		return nil
 	}
 	if err := typeIntoPane(a.RexSession, a.RexBlock, q.Text); err != nil {
 		return fmt.Errorf("Not sent: %v", err)

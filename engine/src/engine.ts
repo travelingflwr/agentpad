@@ -8,7 +8,7 @@
 //   {"type":"start","cwd":DIR,"claude":PATH?,"resume":SESSION?,"model":M?}
 //   {"type":"send","text":T}
 //   {"type":"interrupt"}
-//   {"type":"decide","id":ID,"allow":BOOL,"message":M?}   answers a "permission"
+//   {"type":"decide","id":ID,"allow":BOOL,"always":BOOL?,"message":M?}   answers a "permission"
 //   {"type":"answer","id":ID,"answers":{QUESTION:LABEL}}   answers a "question"
 //   {"type":"stop"}
 //
@@ -19,14 +19,14 @@
 // Auth: the session runs the user's own `claude`, with their own settings
 // and sign-in. This helper never reads or passes credentials.
 
-import { query, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type PermissionUpdate, type CanUseTool, type PermissionResult, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createInterface } from "node:readline";
 
 type Cmd =
   | { type: "start"; cwd: string; claude?: string; resume?: string; model?: string }
   | { type: "send"; text: string }
   | { type: "interrupt" }
-  | { type: "decide"; id: string; allow: boolean; message?: string }
+  | { type: "decide"; id: string; allow: boolean; always?: boolean; message?: string }
   | { type: "answer"; id: string; answers: Record<string, string> }
   | { type: "stop" };
 
@@ -60,6 +60,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 // Permission requests and questions wait here for agentpad's answer.
 const waiting = new Map<string, (r: PermissionResult) => void>();
 const inputs = new Map<string, Record<string, unknown>>();
+const suggested = new Map<string, PermissionUpdate[]>();
 let nextID = 1;
 
 const canUseTool: CanUseTool = (tool, input, opts) =>
@@ -67,14 +68,16 @@ const canUseTool: CanUseTool = (tool, input, opts) =>
     const id = String(nextID++);
     waiting.set(id, resolve);
     inputs.set(id, input);
+    if (opts.suggestions?.length) suggested.set(id, opts.suggestions);
     opts.signal.addEventListener("abort", () => {
       inputs.delete(id);
+      suggested.delete(id);
       if (waiting.delete(id)) emit({ type: "cancelled", id });
     });
     if (tool === "AskUserQuestion") {
       emit({ type: "question", id, questions: (input as { questions?: unknown }).questions ?? [] });
     } else {
-      emit({ type: "permission", id, tool, input, reason: opts.decisionReason, path: opts.blockedPath });
+      emit({ type: "permission", id, tool, input, suggestions: opts.suggestions ?? [], reason: opts.decisionReason, path: opts.blockedPath });
     }
   });
 
@@ -164,6 +167,8 @@ function settle(id: string, r: PermissionResult) {
   if (!resolve) return emit({ type: "error", message: `nothing waiting for ${id}` });
   waiting.delete(id);
   inputs.delete(id);
+  suggested.delete(id);
+  emit({ type: "settled", id });
   resolve(r);
 }
 
@@ -179,7 +184,9 @@ async function handle(c: Cmd) {
       await q.interrupt();
       return emit({ type: "interrupted", at_ms: ms() });
     case "decide":
-      return settle(c.id, c.allow ? { behavior: "allow" } : { behavior: "deny", message: c.message ?? "The user said no." });
+      if (!c.allow) return settle(c.id, { behavior: "deny", message: c.message ?? "The user said no." });
+      // "Always" keeps what Claude Code suggested, as its own prompt would.
+      return settle(c.id, c.always && suggested.has(c.id) ? { behavior: "allow", updatedPermissions: suggested.get(c.id) } : { behavior: "allow" });
     case "answer": {
       // The answers ride along in the tool's input, as Claude Code's own question dialog sends them.
       return settle(c.id, { behavior: "allow", updatedInput: { ...inputs.get(c.id), answers: c.answers } });
@@ -204,7 +211,9 @@ rl.on("line", (line) => {
   }
   handle(c).catch((e) => emit({ type: "error", message: String(e?.message ?? e) }));
 });
+// agentpad went away: so does this session.
 rl.on("close", () => {
   inbox?.close();
-  if (!q) process.exit(0);
+  q?.close();
+  process.exit(0);
 });
