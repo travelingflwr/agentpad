@@ -43,6 +43,70 @@ on the user's own subscription.
 Skipped on purpose: cloud computers, ad tracking, a split between paid and
 free features, and the third-party "Executor" accounts layer.
 
+## Engines
+
+agentpad reaches Claude Code in two ways, and keeps both.
+
+**Watched agents** are the ones you start yourself, in a terminal. agentpad
+sees them through hooks and the transcript, and types into their pane. This
+is the only way to see an agent agentpad didn't start, so it stays as it is.
+
+**Owned agents** are the ones agentpad starts itself: chat, agents started
+from Nod or the inbox, and the router. These run on the Agent SDK, the way
+T3 Code runs Claude. agentpad owns the process, so it gets typed events
+instead of terminal text, and calls instead of keystrokes.
+
+### Why: the conversation becomes data
+With an owned engine, the conversation is a stream of structured events:
+
+- messages and their streaming text
+- tool calls and their results
+- permission requests and questions (through `canUseTool`)
+- status and usage
+
+What you can do to it are calls: send, interrupt, approve or deny, answer,
+set the model or the permission mode, resume, fork.
+
+agentpad keeps one chat model built from those events, and any view can
+draw it. Today that means a live surface for Rune in a Rex pane, the Go and
+tui renderers, and Nod. Later it can mean whatever block types Superlogical
+adds to Rex. The chat experience is designed once, in the model and its
+actions, not separately for each view. And none of it depends on what
+Claude Code's terminal interface happens to show.
+
+This also does away with chat's terminal workarounds: waiting until a
+question is answered before typing, "show the terminal" for commands that
+open their own screen, and approvals through a result file.
+
+### How
+- **A small helper, `agentpad-engine`.** It is written in TypeScript on
+  `@anthropic-ai/claude-agent-sdk` and compiled with Bun to one binary that
+  ships beside `agentpad`. It talks to agentpad over stdio, one JSON event
+  per line in each direction. The SDK, which T3's adapter shows has many
+  edge cases (resume, interrupts, deadlocks), stays behind this one boundary.
+- **Go stays in charge.** State, the chat model, surfaces, the bridge and
+  Nod all stay in agentpad. The helper only turns SDK calls into events and
+  events into SDK calls.
+- **Considered and not chosen:** speaking the SDK's stream-json control
+  protocol directly from Go. It would mean one binary, but that protocol
+  isn't a documented interface.
+
+### Auth rules
+- The helper runs the user's own installed `claude`
+  (`pathToClaudeCodeExecutable`), with their own settings and sign-in.
+- agentpad never reads, stores or sends Claude credentials, and has no
+  sign-in flow of its own. If `claude auth status` says you're signed out,
+  agentpad tells you to sign in through Claude Code.
+- Owned agents load the same settings sources as Claude Code (user, project
+  and local), so permissions, skills and slash commands behave the same.
+
+### What an owned agent gives up
+There is no Claude Code terminal behind it, so no Ctrl+O to the terminal,
+and no slash commands that open their own screen (`/config`, `/model`).
+agentpad offers its own versions of the ones that matter: model, permission
+mode, effort. "Open in terminal" runs `claude --resume` on the same session
+in a new pane, which turns the owned agent into a watched one.
+
 ## Plan
 
 Each step can ship on its own. Steps 1–4 need no new model provider. Voice
@@ -55,11 +119,27 @@ in Nod and its push notification. Written by a headless Claude Code (Haiku)
 from the reply plus a turn digest (edits, commands and their results, git
 status), and skipped while you are watching the agent. **Spec: [spec-turn-cards.md](spec-turn-cards.md).**
 
+### 1b. Engine test (before step 2)
+Build `agentpad-engine` far enough to drive one chat end to end: send, stream
+the reply, a tool call, an approval through `canUseTool`, a multiple-choice
+question, interrupt, and resume after restarting agentpad. The chat model
+feeds the existing live chat surface in Rune. Measure:
+
+- start-up time and memory, compared with the current engine terminal
+- binary size, and whether the Homebrew formula stays simple
+- whether a watched-agent session and an owned one can share one board
+  and Nod without either noticing
+
+**Done when** we choose to move chat to the owned engine, or write down why
+not.
+
 ### 2. Send and start from anywhere
 - `POST /v1/agents/{session}/send` for free text, not only suggestions, from
-  Nod and the board.
-- `POST /v1/agents` starts a Claude Code in a folder, in a new Rex session
-  (the same engine `agentpad chat` uses), with a worktree choice.
+  Nod and the board. For a watched agent it types into the pane; for an
+  owned one it streams input to the engine.
+- `POST /v1/agents` starts an owned agent in a folder, with a worktree
+  choice. It needs no Rex pane, so starting one from the phone works even
+  when nothing is open on the Mac.
 - Every send waits 1.5 s with an Undo: Esc on the Mac, a button in Nod.
 - A send waits while the agent is asking something (as chat already does).
 
@@ -78,8 +158,8 @@ same list as its home tab. A global Rex shortcut opens it.
   resets, and agentpad sends "continue" then, if you turn that on.
 
 ### 5. Router and memory
-One message, from the inbox or Nod, with no agent picked. A small headless
-Claude Code reads the board (folders, last prompts, cards) and a memory
+One message, from the inbox or Nod, with no agent picked. A long-running
+owned agent reads the board (folders, last prompts, cards) and a memory
 file, then sends the message to an agent or proposes a new one. The choice
 is shown and can be undone, the same as a send. Memory is a plain Markdown
 file you can edit; the router adds lines only when you confirm them.
