@@ -21,6 +21,8 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 go vet ./...
 go test ./...
+# agentpad-engine, the Agent SDK helper owned agents run on (engine/).
+(cd engine && bun install --frozen-lockfile && bunx tsc)
 
 rm -rf "$dist"
 mkdir -p "$dist"
@@ -32,6 +34,8 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   mkdir -p "$stage"
   GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X main.version=$version" -o "$stage/agentpad" .
+  case $arch in amd64) bunarch=x64 ;; *) bunarch=$arch ;; esac
+  (cd engine && bun build --compile --minify --target="bun-$os-$bunarch" src/engine.ts --outfile "$stage/agentpad-engine" >/dev/null)
   cp LICENSE README.md "$stage/"
   tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
   rm -rf "$stage"
@@ -80,7 +84,7 @@ class Agentpad < Formula
   end
 
   def install
-    bin.install "agentpad"
+    bin.install "agentpad", "agentpad-engine"
   end
 
   def caveats
