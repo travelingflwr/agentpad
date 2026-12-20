@@ -93,6 +93,18 @@ own Claude Code login. A turn you watched finish gets a card from the reply
 alone, with no model call. Chat turns always get one.
 `agentpad render card -session ID` draws a session's card to a PNG.
 
+## Agents you start from your phone
+
+With `agentpad serve` running and a phone you've trusted to type
+(`agentpad serve trust DEVICE`), Nod can start an agent: pick one of the
+folders your agents have worked in lately and say what it should do. It needs
+nothing open on the Mac. agentpad runs it itself through `agentpad-engine`, a
+small helper on the Claude Agent SDK that ships beside `agentpad`. The session
+is your own Claude Code, with your settings and sign-in. Its approvals and
+questions come to your phone like any agent's, and you send it messages from
+its page. An agent idle for 30 minutes is stopped to free its memory (about
+330 MB); your next message resumes the conversation.
+
 ## A Rexy Claude Code
 
 `agentpad chat [DIR]` is Claude Code as a Rex surface. The real Claude Code
