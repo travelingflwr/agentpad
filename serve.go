@@ -67,6 +67,8 @@ const serveUsage = `agentpad serve: the bridge for the Nod iPhone app
   agentpad serve uninstall             stop running it as a service
   agentpad serve devices               list paired devices
   agentpad serve revoke ID             unpair a device
+  agentpad serve trust ID              let a device type messages to agents
+  agentpad serve untrust ID            back to sending suggestions only
   agentpad serve push-test [ID]        send a test notification
   agentpad serve log                   show remote decisions
 
@@ -117,6 +119,21 @@ func runServe(args []string) error {
 				return fmt.Errorf("no device %q", rest[1])
 			}
 			fmt.Println("Unpaired. Its token stops working now.")
+			return nil
+		case "trust", "untrust":
+			if len(rest) < 2 {
+				return fmt.Errorf("usage: agentpad serve %s ID", rest[0])
+			}
+			name, ok := trustDevice(rest[1], rest[0] == "trust")
+			if !ok {
+				return fmt.Errorf("no device %q", rest[1])
+			}
+			logRemote(map[string]any{"event": rest[0], "device_id": rest[1], "device": name, "addr": "this Mac"})
+			if rest[0] == "trust" {
+				fmt.Printf("%s can now type messages to your agents. Undo with: agentpad serve untrust %s\n", name, rest[1])
+			} else {
+				fmt.Printf("%s can send a card's suggestions, but no messages of its own.\n", name)
+			}
 			return nil
 		case "install":
 			return runServiceInstall(port, false)
@@ -201,6 +218,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("GET /v1/events", s.auth(s.handleEvents))
 	mux.HandleFunc("GET /v1/agents/{session}", s.auth(s.handleAgent))
 	mux.HandleFunc("POST /v1/requests/{id}/answer", s.auth(s.handleAnswer))
+	mux.HandleFunc("POST /v1/agents/{session}/send", s.auth(s.handleSend))
 	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
 	mux.HandleFunc("POST /v1/surfaces/{id}/action", s.auth(s.handleSurfaceAction))
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
@@ -959,7 +977,7 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, d device) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"host": s.host, "device_id": d.ID, "device_name": d.Name, "paired": d.Created,
-		"push_ready": s.pusher != nil, "push_registered": d.APNsToken != "",
+		"push_ready": s.pusher != nil, "push_registered": d.APNsToken != "", "can_type": d.CanType,
 	})
 }
 
@@ -1277,7 +1295,11 @@ func runDevices() error {
 		if !d.LastSeen.IsZero() {
 			seen = d.LastSeen.Format("Jan 2 15:04")
 		}
-		fmt.Printf("%s  %-24s paired %s · last seen %s · %s\n", d.ID, d.Name, d.Created.Format("Jan 2 15:04"), seen, push)
+		types := ""
+		if d.CanType {
+			types = " · types messages"
+		}
+		fmt.Printf("%s  %-24s paired %s · last seen %s · %s%s\n", d.ID, d.Name, d.Created.Format("Jan 2 15:04"), seen, push, types)
 	}
 	return nil
 }
