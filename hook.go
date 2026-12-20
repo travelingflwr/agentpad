@@ -66,6 +66,11 @@ func runHook(args []string) error {
 	if json.Unmarshal(data, &in) != nil {
 		return nil
 	}
+	// The headless Claude Code that writes a turn card runs no hooks, but if
+	// some settings source brings them back, its turns aren't agents.
+	if os.Getenv("AGENTPAD_CARD") == "1" {
+		return nil
+	}
 	// `hook question` is the long-running hook for Claude's questions;
 	// the everyday hook has already recorded the event.
 	if len(args) > 0 && args[0] == "question" {
@@ -79,6 +84,7 @@ func runHook(args []string) error {
 	if err := recordEvent(in); err != nil {
 		logf("record %s: %v", in.Event, err)
 	}
+	cardEvent(in)
 	if in.Event == "PermissionRequest" {
 		if out := askForApproval(in); out != nil {
 			os.Stdout.Write(out)
@@ -161,8 +167,7 @@ func floatSheet(in hookInput, label string) (approvalResult, bool) {
 	} else if target == own {
 		// Watching this very pane? Its own prompt is right there.
 		// Except for tofu: the sheet shows the plan, which the prompt can't.
-		if v, err := viewSession("", own); err == nil && v.focusedBlock() == block && contains(watched, own) &&
-			os.Getenv("AGENTPAD_ALWAYS_FLOAT") == "" && !showsMore(in) {
+		if lookingAt(own, block, watched) && os.Getenv("AGENTPAD_ALWAYS_FLOAT") == "" && !showsMore(in) {
 			return remoteOnly(in, label)
 		}
 	} else if v, err := viewSession("", own); err == nil {

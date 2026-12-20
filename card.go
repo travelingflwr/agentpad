@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -28,6 +29,7 @@ const (
 	cardSuggestLen = 80
 	cardDigestLen  = 1500
 	cardReplyLen   = 6000
+	cardWorthLen   = 400 // a reply this long is worth a card even with no tool calls
 )
 
 // The kinds a point can have, in the order the views explain them.
@@ -353,6 +355,67 @@ func saveCard(session string, c Card) error {
 	return writeAtomic(cardPath(session), data)
 }
 
+// cardEvent is the hook's part: on a new prompt the old card goes; when a
+// turn that did something ends, a pending marker is left and `agentpad card`
+// started apart from the hook, which returns at once.
+func cardEvent(in hookInput) {
+	if in.SessionID == "" || in.AgentID != "" {
+		return
+	}
+	switch in.Event {
+	case "UserPromptSubmit":
+		os.Remove(pendingPath(in.SessionID))
+		os.Remove(cardPath(in.SessionID))
+	case "Stop":
+		if cardsMode() == "off" {
+			return
+		}
+		a, ok := loadAgent(in.SessionID)
+		if !ok || (a.Tools == 0 && len(in.LastMessage) < cardWorthLen) {
+			return // a short conversational reply: the board shows its start, as before
+		}
+		p := cardPending{Turn: a.Started.UTC(), Reply: in.LastMessage, Nonce: newID()}
+		data, _ := json.Marshal(p)
+		if err := writeAtomic(pendingPath(in.SessionID), data); err != nil {
+			logf("card %s: %v", in.SessionID, err)
+			return
+		}
+		if err := startCard(in.SessionID); err != nil {
+			logf("card %s: %v", in.SessionID, err)
+		}
+	}
+}
+
+// startCard runs `agentpad card SESSION` in its own process group, so it
+// outlives the hook. A variable, so tests can stand in for it.
+var startCard = func(session string) error {
+	self, err := selfPath()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(self, "card", session)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// watchingAgent reports whether you're looking at the agent as its turn
+// ends, in any Rex app, the iPad's too: at its pane, or at its agentpad
+// chat. You've just read the reply, so the turn gets the local card. A
+// variable, so tests can stand in for Rex.
+var watchingAgent = func(a Agent) bool {
+	if a.RexSession == "" {
+		return false
+	}
+	watched := watchedSessions("")
+	if chat, ok := chatSurface(a.RexSession); ok && lookingAt(chat.Session, chat.Block, watched) {
+		return true
+	}
+	return lookingAt(a.RexSession, a.RexBlock, watched)
+}
+
 // runCard is `agentpad card SESSION`: make the card for the session's
 // pending turn. Failures go to the log, never to the user; the board then
 // shows what it showed before.
@@ -365,25 +428,32 @@ func runCard(args []string) error {
 	if !ok {
 		return nil // nothing waiting: a newer prompt cleared it
 	}
-	if p.Digest == "" {
-		if a, ok := loadAgent(session); ok {
-			p.Digest = buildDigest(a)
-		}
+	a, haveAgent := loadAgent(session)
+	recap := ""
+	if haveAgent && a.Transcript != "" {
+		recap = storyOf(a.Transcript).Recap
+	}
+	mode := cardsMode()
+	if mode == "on" && haveAgent && watchingAgent(a) {
+		mode = "local"
+	}
+	if p.Digest == "" && haveAgent && mode == "on" {
+		p.Digest = buildDigest(a)
 	}
 	var c Card
-	switch cardsMode() {
+	switch mode {
 	case "off":
 		os.Remove(pendingPath(session))
 		return nil
 	case "local":
-		c = localCard(p, "")
+		c = localCard(p, recap)
 	default:
 		ctx, cancel := context.WithTimeout(context.Background(), cardTimeout)
 		defer cancel()
 		var err error
 		if c, err = makeCard(ctx, p); err != nil {
 			logf("card %s: %v", session, err)
-			c = localCard(p, "")
+			c = localCard(p, recap)
 		}
 	}
 	// Write it only if the turn is still the one the card is about.
