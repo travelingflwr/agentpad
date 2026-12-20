@@ -13,13 +13,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"os"
 	"strings"
 	"syscall"
 	"time"
 )
 
-func surfacesOn() bool { return os.Getenv("AGENTPAD_SURFACES") == "on" }
+func surfacesOn() bool { return setting("AGENTPAD_SURFACES") == "on" }
 
 // runSurfaceSheet answers req on screen s. handled is false when the surface
 // can't show this request, and the caller should draw the classic sheet.

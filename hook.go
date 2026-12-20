@@ -110,7 +110,7 @@ func logf(format string, args ...any) {
 // askForApproval floats the sheet and returns the hook's output, or nil to
 // leave the decision to the terminal.
 func askForApproval(in hookInput) []byte {
-	if os.Getenv("AGENTPAD_APPROVALS") == "off" || asksYou(in.ToolName) {
+	if setting("AGENTPAD_APPROVALS") == "off" || asksYou(in.ToolName) {
 		return nil
 	}
 	res, ok := floatSheet(in, "Approve")
@@ -124,7 +124,7 @@ func askForApproval(in hookInput) []byte {
 // output, or nil to let the terminal ask. Claude Code shows its own question
 // only after this hook returns.
 func askQuestion(in hookInput) []byte {
-	if os.Getenv("AGENTPAD_QUESTIONS") == "off" {
+	if setting("AGENTPAD_QUESTIONS") == "off" {
 		return nil
 	}
 	res, ok := floatSheet(in, "Question")
@@ -171,7 +171,7 @@ func floatSheet(in hookInput, label string) (approvalResult, bool) {
 	} else if target == own {
 		// Watching this very pane? Its own prompt is right there.
 		// Except for tofu: the sheet shows the plan, which the prompt can't.
-		if lookingAt(own, block, watched) && os.Getenv("AGENTPAD_ALWAYS_FLOAT") == "" && !showsMore(in) {
+		if lookingAt(own, block, watched) && setting("AGENTPAD_ALWAYS_FLOAT") == "" && !showsMore(in) {
 			return remoteOnly(in, label)
 		}
 	} else if v, err := viewSession("", own); err == nil {

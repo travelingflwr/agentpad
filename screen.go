@@ -49,7 +49,7 @@ type screen struct {
 
 func openScreen(theme string) (*screen, func(), error) {
 	if theme == "" {
-		theme = os.Getenv("AGENTPAD_THEME")
+		theme = setting("AGENTPAD_THEME")
 	}
 	if theme == "" {
 		theme = "terminal"
