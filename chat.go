@@ -482,6 +482,9 @@ func runChat(args []string) error {
 				*c = chatLog{path: a.Transcript, byID: map[string]int{}, cwd: dir}
 				changed = true
 			}
+			if card := chatCard(a, ok); cardMade(card) != cardMade(ch.card) {
+				ch.card, changed = card, true
+			}
 		}
 		// Until the hooks hear from it, look at the engine's screen for the
 		// question Claude Code asks in a folder it hasn't seen.
@@ -616,6 +619,13 @@ func runChat(args []string) error {
 				focusBlock("", session, engine)
 			}
 			ch.ask = nil
+		case strings.HasPrefix(a, "chip:") && ch.card != nil:
+			var i int
+			fmt.Sscan(strings.TrimPrefix(a, "chip:"), &i)
+			if i < len(ch.card.Suggestions) {
+				ch.in.set(suggestionText(ch.card.Suggestions[i]))
+				ch.flash, histAt = "", -1
+			}
 		case strings.HasPrefix(a, "menu:"):
 			var i int
 			fmt.Sscan(strings.TrimPrefix(a, "menu:"), &i)
@@ -857,7 +867,12 @@ func runChat(args []string) error {
 			case k.code >= 0x20 && (k.mods == 0 || k.mods == modShift):
 				typed = []rune{k.code}
 			case k.is(keyTab, 0):
-				typed = []rune{' ', ' '}
+				if text, ok := ch.nextChip(); ok {
+					ch.in.set(text)
+					histAt = -1
+				} else {
+					typed = []rune{' ', ' '}
+				}
 			default:
 				continue
 			}
@@ -900,6 +915,7 @@ type chatView struct {
 	buttons []chatButton
 	busy    bool       // there's something to stop
 	ask     *inlineAsk // a permission request to answer here
+	card    *Card      // the finished turn's card (chat_card.go)
 	scroll  float64    // points scrolled up from the bottom
 	flash   string
 	spin    int
@@ -937,7 +953,7 @@ func (ch *chatView) place(all bool, status string, kind statusKind) {
 		content := ch.layout(r, w)
 		maxScroll := math.Max(0, content-ch.logH)
 		ch.scroll = math.Max(0, math.Min(ch.scroll, maxScroll))
-		key := fmt.Sprint(s.ws, s.pal, logRows, ch.scroll, len(ch.log.items), ch.itemsVer())
+		key := fmt.Sprint(s.ws, s.pal, logRows, ch.scroll, len(ch.log.items), ch.itemsVer(), ch.cardKey())
 		s.show("log", key, 1, logRows, 0, func() *image.RGBA {
 			img := s.canvas(ch.logH)
 			ch.drawLog(s.renderer(), img, w, content)
@@ -948,7 +964,7 @@ func (ch *chatView) place(all bool, status string, kind statusKind) {
 	if ch.ask != nil {
 		askKey = fmt.Sprint(ch.ask.req.ID, ch.ask.armed())
 	}
-	key := fmt.Sprint(s.ws, s.pal, compRows, ch.in.String(), ch.in.cur, ch.menuSel, ch.menuOff, status, kind, ch.flash, ch.spin%8, askKey)
+	key := fmt.Sprint(s.ws, s.pal, compRows, ch.in.String(), ch.in.cur, ch.menuSel, ch.menuOff, status, kind, ch.flash, ch.spin%8, askKey, ch.cardKey())
 	h := float64(compRows) * s.cellPt()
 	s.show("composer", key, logRows+1, compRows, 0, func() *image.RGBA {
 		img := s.canvas(h)
@@ -976,6 +992,10 @@ func (ch *chatView) layout(r *renderer, w float64) float64 {
 		}
 		total += it.h + chatGap
 	}
+	if ch.card != nil {
+		x0, x1 := columnOf(w)
+		total += ch.drawCard(painter{r: r}, ch.card, x0, x1, 0) + chatGap
+	}
 	return total
 }
 
@@ -997,6 +1017,10 @@ func (ch *chatView) drawLog(r *renderer, img *image.RGBA, w, content float64) {
 			ch.drawItem(r, img, it, y-top, w)
 		}
 		y += it.h + chatGap
+	}
+	if ch.card != nil {
+		x0, x1 := columnOf(w)
+		ch.drawCard(painter{r: r, img: img}, ch.card, x0, x1, y-top)
 	}
 	if ch.scroll > 1 {
 		label := "↓ Newer messages · End or scroll down"
@@ -1347,6 +1371,9 @@ func (ch *chatView) composerHeight(lines []inLine) float64 {
 	if n := len(ch.menuItems()); n > 0 {
 		h += float64(min(n, menuShown))*menuRowH + 12
 	}
+	if ch.showChips() {
+		h += chipRowH + 4
+	}
 	h += 2*11 + float64(min(len(lines), maxInputLn))*inputLH // the box
 	return h + 24                                            // the hint
 }
@@ -1386,6 +1413,12 @@ func (ch *chatView) drawComposer(r *renderer, img *image.RGBA, w, h float64, lin
 			ch.buttons = append(ch.buttons, chatButton{fmt.Sprintf("menu:%d", i), x0, ry, x1, ry + menuRowH})
 		}
 		y += mh + 4
+	}
+
+	// A finished turn's suggestions, ready to take.
+	if ch.showChips() {
+		ch.drawChips(r, img, x0, x1, y)
+		y += chipRowH + 4
 	}
 
 	// The status row, with buttons for what keys would do.
@@ -1488,6 +1521,8 @@ func (ch *chatView) drawComposer(r *renderer, img *image.RGBA, w, h float64, lin
 		hint = "Scrolled up · End or Page Down to come back"
 	case len(ch.menuItems()) > 0:
 		hint = "↑↓ choose · Tab completes · Enter runs · Esc closes"
+	case ch.showChips():
+		hint = "Tab or a click puts a suggestion in the box · Enter sends · Ctrl+O terminal"
 	case small:
 		hint = ""
 	}

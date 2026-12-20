@@ -80,11 +80,11 @@ func chatRenderer() ([]string, error) {
 func chatSurfaceView() surfaceView {
 	view := surfaceView{CatalogID: "live-surfaces/1", Compact: []map[string]any{
 		// maxWidth 0: the chat fills its pane at any width, as a terminal does.
-		{"id": "root", "component": "Column", "maxWidth": 0, "children": []string{"head", "log", "status", "trust", "composer", "meta", "controls"}},
+		{"id": "root", "component": "Column", "maxWidth": 0, "children": []string{"head", "log", "status", "trust", "sugs", "composer", "meta", "controls"}},
 		{"id": "head", "component": "Text", "variant": "caption", "tone": "muted", "text": path("/title")},
 		{"id": "log", "component": "List", "items": path("/messages"), "template": "msg", "follow": "end", "copy": "text",
 			"empty": "Ask Claude anything. Enter sends, Shift+Enter starts a new line, Ctrl+D closes."},
-		{"id": "msg", "component": "Column", "gap": 6, "children": []string{"m-user", "m-claude", "m-tool", "m-note"}},
+		{"id": "msg", "component": "Column", "gap": 6, "children": []string{"m-user", "m-claude", "m-tool", "m-note", "m-card"}},
 
 		{"id": "m-user", "component": "Row", "visible": path("user"), "children": []string{"m-user-dot", "m-user-text"}},
 		{"id": "m-user-dot", "component": "Dot", "tone": "accent"},
@@ -100,6 +100,18 @@ func chatSurfaceView() surfaceView {
 
 		{"id": "m-note", "component": "Text", "variant": "caption", "tone": "muted", "visible": path("note"), "text": path("text")},
 
+		// The turn card: its points under the reply, toned by the one that matters most.
+		{"id": "m-card", "component": "Notice", "tone": path("tone"), "visible": path("card"), "text": path("text")},
+
+		// Its suggestions: a press sends one after a moment, and Esc takes it back.
+		{"id": "sugs", "component": "List", "visible": path("/hasSugs"), "items": path("/suggestions"), "template": "sug"},
+		{"id": "sug", "component": "Button", "child": "sug-label",
+			"action": map[string]any{"event": map[string]any{"name": "suggest", "context": map[string]any{"index": path("index")}}}},
+		{"id": "sug-label", "component": "Text", "text": path("text")},
+		{"id": "undo", "component": "Button", "key": "escape", "visible": path("/queued"), "child": "undo-label",
+			"action": map[string]any{"event": map[string]any{"name": "undo"}}},
+		{"id": "undo-label", "component": "Text", "text": "Undo"},
+
 		{"id": "status", "component": "Text", "variant": "caption", "tone": path("/statusTone"), "visible": path("/hasStatus"), "text": path("/status")},
 		{"id": "trust", "component": "Button", "variant": "primary", "tone": "warning", "visible": path("/trustAsk"), "key": "ctrl+y",
 			"child": "trust-label", "action": map[string]any{"event": map[string]any{"name": "trust"}}},
@@ -111,8 +123,8 @@ func chatSurfaceView() surfaceView {
 			"placeholder": "Message Claude", "focus": true,
 			"submit": map[string]any{"event": map[string]any{"name": "send", "context": map[string]any{"text": path("/draft")}}}},
 
-		{"id": "controls", "component": "Row", "visible": path("/busy"), "children": []string{"stop"}},
-		{"id": "stop", "component": "Button", "key": "escape", "child": "stop-label",
+		{"id": "controls", "component": "Row", "children": []string{"stop", "undo"}},
+		{"id": "stop", "component": "Button", "key": "escape", "visible": path("/busy"), "child": "stop-label",
 			"action": map[string]any{"event": map[string]any{"name": "stop"}}},
 		{"id": "stop-label", "component": "Text", "text": "Stop"},
 	}}
@@ -129,7 +141,7 @@ func chatMessages(c *chatLog) []map[string]any {
 	out := make([]map[string]any, 0, len(items))
 	for i := range items {
 		it := &items[i]
-		m := map[string]any{"user": false, "claude": false, "tool": false, "note": false}
+		m := map[string]any{"user": false, "claude": false, "tool": false, "note": false, "card": false}
 		switch it.kind {
 		case itUser:
 			m["user"], m["text"] = true, it.text
@@ -315,8 +327,11 @@ func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-
 		return changed
 	}
 
+	var queued *queuedSend // a suggestion on its way
 	status := func() (string, string) {
 		switch {
+		case queued != nil:
+			return "Sending “" + cutBytes(queued.Text, 60) + "” · Esc undoes", "accent"
 		case flash != "":
 			return flash, "warning"
 		case trustAsk:
@@ -352,8 +367,14 @@ func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-
 		}
 		meta := chatMeta(sid, c.mode, host)
 		meta["ctxLabel"] = "ctx"
+		card := chatCard(agent, haveAgent)
+		if card != nil {
+			msgs = append(msgs, cardMessage(card))
+		}
+		sugs := surfaceSuggestions(card)
 		vals := map[string]any{"meta": meta, "messages": msgs, "status": st, "statusTone": tone, "hasStatus": st != "",
-			"busy": busy, "trustAsk": trustAsk}
+			"busy": busy, "trustAsk": trustAsk, "suggestions": sugs, "hasSugs": len(sugs) > 0 && !busy && queued == nil,
+			"queued": queued != nil}
 		key, _ := json.Marshal(vals)
 		if string(key) == lastDoc {
 			return
@@ -395,7 +416,24 @@ func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-
 		case "send":
 			t, _ := ctx["text"].(string)
 			send(t)
+		case "suggest":
+			i, _ := ctx["index"].(float64)
+			if !haveAgent {
+				return
+			}
+			q, err := queueSuggestion(agent.SessionID, int(i), time.Now())
+			if err != nil {
+				flash = err.Error()
+				return
+			}
+			flash, queued = "", &q
+		case "undo":
+			queued = nil
 		case "stop":
+			if queued != nil {
+				queued = nil
+				return
+			}
 			if agent.State == stWorking || agent.State == stWaiting || sent > 0 {
 				go sendKey(session, engine, "escape")
 				flash = "Interrupting…"
@@ -479,6 +517,18 @@ func runChatSurface(session, engine, dir string, stop func(gently bool), gone <-
 		case <-tick.C:
 			readEvents()
 			refresh()
+			if queued != nil && queued.due(time.Now()) {
+				q := *queued
+				queued = nil
+				// Checked again now: still idle, on the same turn.
+				if c, ok := loadCard(q.Session); !ok || !c.Turn.Equal(q.Turn) {
+					flash = "Not sent: it has moved on"
+				} else if a, ok := loadAgent(q.Session); !ok || canSend(a) != nil {
+					flash = "Not sent: it isn't waiting for you now"
+				} else {
+					send(q.Text)
+				}
+			}
 			if len(held) > 0 && haveAgent && agent.State != stWaiting && !trustAsk {
 				next := held[0]
 				held = held[1:]

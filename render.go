@@ -26,6 +26,7 @@ func runRender(args []string) error {
 	transcript := fs.String("transcript", "", "the chat: the Claude Code transcript to draw")
 	input := fs.String("input", "", "the chat: what's typed in the composer")
 	ask := fs.Bool("ask", false, "the chat: with a permission request to answer")
+	card := fs.Bool("card", false, "chat: draw a turn card under the last reply, with its suggestions")
 	command := fs.String("command", "", "bash: the command to draw instead of the demo one")
 	cwd := fs.String("cwd", "", "bash: the directory the command runs in")
 	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step; surface: the action's")
@@ -123,6 +124,9 @@ func runRender(args []string) error {
 		ch.in.set(*input)
 		if len(ch.in.text) > 6 {
 			ch.in.move(len(ch.in.text) - 6) // show the cursor mid-text
+		}
+		if *card {
+			ch.card = demoAgents(r.now)[2].Card
 		}
 		if *ask {
 			req := demoEdit()
