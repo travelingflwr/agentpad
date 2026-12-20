@@ -40,7 +40,9 @@ keeps showing the start of the reply, as now.
 **Not while you're watching.** If you're looking at the agent when it
 stops, you've just read the reply, so no model card is made. "Looking" is
 the check the approval sheets already make (`hook.go`): the agent's own
-pane, or its chat pane, has focus in the session the Rex app is showing.
+pane has focus in the session the Rex app is showing. An agent with an
+agentpad chat always gets a model card: there the suggestions are the
+point, and you're nearly always looking at the chat.
 That turn gets the local card instead (see Fallback with no model), so the
 board and Nod still have something to show later. Known cost: if you read
 the reply, walk away, and check Nod later, that turn has no suggestions.
@@ -269,6 +271,9 @@ saying what it does and how to turn it off.
   gets the local card only. Chosen over always making one (wasted calls)
   and making one when needed (more complex, and late the first time you
   look).
+- **Chat always gets a model card** (added later the same day). In chat
+  you nearly always watch, so the rule above would leave the chat with no
+  suggestions. A chat turn that did real work costs one Haiku call.
 - **Haiku plus the turn digest writes the card.** It doesn't touch the
   agent's transcript or context, costs no main-model tokens, and doesn't
   delay the agent going idle. The digest makes up most of what the agent
