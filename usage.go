@@ -219,11 +219,29 @@ func transcriptContext(path string, size int64) (contextUse, bool) {
 		if tokens == 0 {
 			continue
 		}
-		window := 200_000
-		if tokens > window || strings.Contains(strings.ToLower(e.Message.Model), "1m") {
+		window := windowOf(e.Message.Model)
+		if tokens > window {
 			window = 1_000_000
 		}
 		last, found = contextUse{Tokens: tokens, Window: window}, true
 	}
 	return last, found
+}
+
+// windowOf is a model's context window, from its name: 1M for the Claude 5
+// models and anything marked [1m], 200k for the rest.
+func windowOf(model string) int {
+	m := strings.ToLower(model)
+	if strings.Contains(m, "1m") {
+		return 1_000_000
+	}
+	for _, f := range strings.Split(m, "-") {
+		if n, err := strconv.Atoi(f); err == nil {
+			if n >= 5 && n < 100 {
+				return 1_000_000
+			}
+			break // the first number is the generation
+		}
+	}
+	return 200_000
 }
