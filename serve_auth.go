@@ -33,6 +33,10 @@ type device struct {
 	APNsToken string    `json:"apns_token,omitempty"`
 	APNsEnv   string    `json:"apns_env,omitempty"` // sandbox or production
 
+	// CanType lets the device send messages of its own to an agent, not just
+	// a card's suggestions. Set only on the Mac (agentpad serve trust).
+	CanType bool `json:"can_type,omitempty"`
+
 	// Live Activities (serve_live.go), when turned on in Nod.
 	LiveOn    bool   `json:"live_on,omitempty"`
 	LiveStart string `json:"live_start_token,omitempty"` // push-to-start
@@ -170,6 +174,21 @@ func redeemPairing(code, name, addr string) (device, string, error) {
 		return device{}, "", err
 	}
 	return d, tok, nil
+}
+
+// trustDevice sets whether the device with this ID (or an ID prefix of 4 or
+// more) can type messages, and returns its name.
+func trustDevice(id string, can bool) (string, bool) {
+	name, found := "", false
+	changeDevices(func(list []device) []device {
+		for i, d := range list {
+			if d.ID == id || len(id) >= 4 && len(d.ID) >= len(id) && d.ID[:len(id)] == id {
+				list[i].CanType, name, found = can, d.Name, true
+			}
+		}
+		return list
+	})
+	return name, found
 }
 
 func revokeDevice(id string) bool {
