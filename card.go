@@ -365,6 +365,11 @@ func runCard(args []string) error {
 	if !ok {
 		return nil // nothing waiting: a newer prompt cleared it
 	}
+	if p.Digest == "" {
+		if a, ok := loadAgent(session); ok {
+			p.Digest = buildDigest(a)
+		}
+	}
 	var c Card
 	switch cardsMode() {
 	case "off":
