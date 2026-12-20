@@ -194,6 +194,21 @@ func loadAgent(session string) (Agent, bool) {
 	return a, true
 }
 
+// answered settles one open request once its answer has gone to Claude
+// Code: the agent is working again, without waiting for the tool to end
+// (a long command would otherwise read as asking you until it finished).
+// The tool's own PostToolUse then finds nothing left to count down.
+func answered(session string) {
+	updateAgent(session, func(a *Agent) {
+		if a.Waiting > 0 {
+			a.Waiting--
+		}
+		if a.Waiting == 0 && a.State == stWaiting {
+			a.State = stWorking
+		}
+	})
+}
+
 func ownedPath(session string) string {
 	return filepath.Join(agentsDir(), safeName(session)+".owned")
 }
