@@ -299,3 +299,32 @@ func TestHookIgnoresCardRuns(t *testing.T) {
 		t.Error("a card run showed up as an agent")
 	}
 }
+
+// A recap Claude Code wrote before the turn began describes older work: the
+// local card says the reply instead. One written during the turn is used.
+func TestLocalCardSkipsStaleRecap(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	oldWatch := watchingAgent
+	watchingAgent = func(Agent) bool { return true }
+	t.Cleanup(func() { watchingAgent = oldWatch })
+	turn := time.Now().UTC().Truncate(time.Second)
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{turn.Add(-time.Hour), "Fixed the test."},
+		{turn.Add(time.Second), "Fresh recap."},
+	} {
+		path := filepath.Join(t.TempDir(), "t.jsonl")
+		os.WriteFile(path, []byte(`{"type":"system","subtype":"away_summary","content":"`+
+			map[bool]string{true: "Old recap.", false: "Fresh recap."}[tc.at.Before(turn)]+
+			`","timestamp":"`+tc.at.Format(time.RFC3339Nano)+`"}`+"\n"), 0o600)
+		recordEvent(hookInput{SessionID: "s1", Event: "UserPromptSubmit", Prompt: "fix it", TranscriptPath: path})
+		data, _ := json.Marshal(cardPending{Turn: turn, Reply: "Fixed the test. More words.", Nonce: "n"})
+		os.WriteFile(pendingPath("s1"), data, 0o600)
+		runCard([]string{"s1"})
+		if c, _ := loadCard("s1"); len(c.Points) == 0 || c.Points[0].Text != tc.want {
+			t.Errorf("recap at %v: card %+v, want %q", tc.at.Sub(turn), c, tc.want)
+		}
+	}
+}

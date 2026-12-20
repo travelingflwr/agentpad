@@ -36,11 +36,12 @@ type apiTrail struct {
 
 // story is what the transcript says beyond the hooks.
 type story struct {
-	Recap  string
-	PR     *apiPR
-	Files  []string // most recent first
-	Branch string
-	Mode   string
+	Recap   string
+	RecapAt time.Time // when Claude Code wrote it: it can be long before the latest turn
+	PR      *apiPR
+	Files   []string // most recent first
+	Branch  string
+	Mode    string
 }
 
 type storyReader struct {
@@ -126,15 +127,16 @@ func (s *story) touched(path string) {
 
 func (s *story) consume(line []byte) {
 	var e struct {
-		Type        string `json:"type"`
-		Subtype     string `json:"subtype"`
-		Content     any    `json:"content"`
-		IsSidechain bool   `json:"isSidechain"`
-		GitBranch   string `json:"gitBranch"`
-		PRNumber    int    `json:"prNumber"`
-		PRURL       string `json:"prUrl"`
-		PRRepo      string `json:"prRepository"`
-		Mode        string `json:"permissionMode"`
+		Type        string    `json:"type"`
+		Subtype     string    `json:"subtype"`
+		Content     any       `json:"content"`
+		IsSidechain bool      `json:"isSidechain"`
+		GitBranch   string    `json:"gitBranch"`
+		PRNumber    int       `json:"prNumber"`
+		PRURL       string    `json:"prUrl"`
+		PRRepo      string    `json:"prRepository"`
+		Mode        string    `json:"permissionMode"`
+		Timestamp   time.Time `json:"timestamp"`
 		Attachment  *struct {
 			Type     string `json:"type"`
 			Filename string `json:"filename"`
@@ -152,7 +154,7 @@ func (s *story) consume(line []byte) {
 	switch e.Type {
 	case "system":
 		if text, ok := e.Content.(string); e.Subtype == "away_summary" && ok {
-			s.Recap = trimRecap(text)
+			s.Recap, s.RecapAt = trimRecap(text), e.Timestamp
 		}
 	case "pr-link":
 		if e.PRNumber > 0 && e.PRURL != "" {
