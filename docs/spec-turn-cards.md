@@ -56,10 +56,13 @@ It writes `agents/<session>.card.pending` and starts
 2. Runs Claude Code headless on the user's own subscription:
    ```
    claude -p --model haiku --no-session-persistence \
-     --setting-sources user --settings '{"hooks":{}}' \
-     --output-format json --json-schema <card schema> \
-     --max-turns 1 --disallowedTools '*'
+     --settings '{"disableAllHooks":true}' \
+     --tools "" --strict-mcp-config --disable-slash-commands \
+     --effort low --system-prompt "<one line>" \
+     --output-format json --json-schema <card schema>
    ```
+   The card is in the result's `structured_output`. (Tested 2026-12-20;
+   see Test results.)
    The prompt is short and fixed, in Simplified Technical English (see
    Prompt). Its input is the reply and the digest, not the transcript.
 3. Validates the result against the schema and drops anything outside it.
@@ -100,8 +103,7 @@ The digest is facts, not instructions. The prompt says so, and the card
 writer has no tools, so text in it can't make anything happen.
 
 ### Guard rails
-- **No recursion.** The headless run has no hooks (`--settings` with
-  empty hooks), and `agentpad card` also sets `AGENTPAD_CARD=1`, which makes
+- **No recursion.** The headless run has no hooks (`disableAllHooks`), and `agentpad card` also sets `AGENTPAD_CARD=1`, which makes
   `agentpad hook` exit at once, in case some other settings source brings
   the hooks back.
 - **Stale cards.** If a `UserPromptSubmit` arrives first, the pending card is
@@ -188,6 +190,45 @@ working or asking, the button is dimmed.
   Nod in v1. Shell lines stay on the Mac.
 - Every remote send goes in `agentpad serve log`, the same as remote
   decisions.
+
+## Test results (2026-12-20)
+
+Run on this Mac with the user's own sign-in, on a made-up turn (a fix that
+passes, the full suite not rerun, work not committed, a commit-or-PR
+question).
+
+- **An empty `hooks` override does not turn hooks off.** With
+  `--settings '{"hooks":{}}'` agentpad's hooks still ran, and the card run
+  showed up on the board as an agent. `"disableAllHooks": true` works: no
+  agent appeared. Keep the `AGENTPAD_CARD=1` early exit as a second guard.
+- **`--bare` is not an option.** It skips hooks, but it accepts only an API
+  key, never the Claude Code sign-in.
+- **`--json-schema` answers through a tool named `StructuredOutput`.**
+  `--disallowedTools '*'` blocked it, so the run ended with no card. Use
+  `--tools ""`, which removes the built-in tools and keeps that one.
+- **Overhead.** With Claude Code's default system prompt and tools, a card
+  cost 10.7k input tokens, 1.9k thinking tokens and 21 s. With `--tools ""`,
+  `--system-prompt`, `--effort low`, `--strict-mcp-config` and
+  `--disable-slash-commands`: 2.2k input tokens, about 1k output (most of it
+  thinking), 4.5–6 s, of which about 0.3 s is start-up.
+- **Cost** (list price, for comparison; on a subscription it counts toward
+  the plan's usage): $0.001 for the first card, $0.0005 after that, once the
+  system prompt is cached.
+- **Quality.** All four runs gave valid cards with the right content: the
+  result, the skipped full suite, the uncommitted work, and the decision,
+  with "commit" and "open a PR" as the two suggestions. `done` was 0.2–0.45.
+
+Changes these led to:
+
+- Each suggestion is one of `{"text"}` or `{"command"}`. The model filled
+  in an empty `command` every time, so the schema uses `anyOf`, and
+  validation drops empty strings.
+- Points are plain text. The model put file and function names in
+  backticks; the prompt asks for no Markdown, and validation strips
+  backticks.
+- A question point sometimes kept the question form ("Do you want me to
+  commit…?"). The prompt gets an example of the decision form ("Choose:
+  commit on fix-login or open a PR.").
 
 ## Settings
 
