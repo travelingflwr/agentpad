@@ -881,14 +881,28 @@ func (s *server) refresh() {
 	}
 	msg, _ := json.Marshal(snap)
 	for ch := range s.subs {
-		select {
-		case ch <- msg:
-		default: // a slow reader gets the next one
-		}
+		offerLatest(ch, msg)
 	}
 	s.mu.Unlock()
 	for _, r := range fresh {
 		go s.pushLater(r)
+	}
+}
+
+// offerLatest queues msg for a stream without blocking. A reader that has
+// fallen behind loses an older snapshot, never the newest: each snapshot is
+// the whole state, so the last one is the one that matters.
+func offerLatest(ch chan []byte, msg []byte) {
+	for {
+		select {
+		case ch <- msg:
+			return
+		default:
+		}
+		select {
+		case <-ch:
+		default:
+		}
 	}
 }
 
