@@ -432,7 +432,10 @@ func runCard(args []string) error {
 	a, haveAgent := loadAgent(session)
 	recap := ""
 	if haveAgent && a.Transcript != "" {
-		recap = storyOf(a.Transcript).Recap
+		// Only a recap written during this turn: an older one describes work long past.
+		if st := storyOf(a.Transcript); !st.RecapAt.Before(p.Turn) {
+			recap = st.Recap
+		}
 	}
 	mode := cardsMode()
 	if mode == "on" && haveAgent && watchingAgent(a) {
