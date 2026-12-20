@@ -71,10 +71,13 @@ func runHook(args []string) error {
 	if os.Getenv("AGENTPAD_CARD") == "1" {
 		return nil
 	}
+	// An owned session (agentpad-engine) answers its own permission requests
+	// and questions through the Agent SDK, so the hook only records it.
+	owned := os.Getenv("AGENTPAD_ENGINE") == "1"
 	// `hook question` is the long-running hook for Claude's questions;
 	// the everyday hook has already recorded the event.
 	if len(args) > 0 && args[0] == "question" {
-		if in.Event == "PreToolUse" && in.ToolName == "AskUserQuestion" {
+		if !owned && in.Event == "PreToolUse" && in.ToolName == "AskUserQuestion" {
 			if out := askQuestion(in); out != nil {
 				os.Stdout.Write(out)
 			}
@@ -85,7 +88,7 @@ func runHook(args []string) error {
 		logf("record %s: %v", in.Event, err)
 	}
 	cardEvent(in)
-	if in.Event == "PermissionRequest" {
+	if in.Event == "PermissionRequest" && !owned {
 		if out := askForApproval(in); out != nil {
 			os.Stdout.Write(out)
 		}
