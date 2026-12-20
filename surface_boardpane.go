@@ -34,6 +34,7 @@ func runSurfaceBoard(s *screen) error {
 	}
 
 	scroll, status, statusUntil := 0.0, "", time.Time{}
+	var queued *queuedSend // a suggestion waiting out its Undo
 	draw := func() {
 		r := s.renderer()
 		h := sd.naturalH(r, s.widthPt())
@@ -75,6 +76,17 @@ func runSurfaceBoard(s *screen) error {
 		}
 		say("That agent has gone")
 	}
+	send := func(ctx map[string]any) {
+		id, _ := ctx["session"].(string)
+		i, _ := ctx["index"].(float64)
+		q, err := queueSuggestion(id, int(i), time.Now())
+		if err != nil {
+			say(err.Error())
+			return
+		}
+		queued = &q
+		status, statusUntil = q.sending(), q.At.Add(time.Second)
+	}
 
 	pruneAgents(loadAgents(), time.Now())
 	draw()
@@ -96,6 +108,16 @@ func runSurfaceBoard(s *screen) error {
 		case <-poll.C:
 			s.recheck()
 			changed := false
+			if queued != nil && queued.due(time.Now()) {
+				q := *queued
+				queued = nil
+				if err := q.send(); err != nil {
+					say(err.Error())
+				} else {
+					say("Sent to " + q.Project)
+				}
+				changed = true
+			}
 			if st := stampDir(); st != dirStamp {
 				dirStamp, changed = st, true
 				load()
@@ -122,12 +144,23 @@ func runSurfaceBoard(s *screen) error {
 			}
 			if ev.click != nil {
 				x, y := s.clickPt(ev.click)
-				for _, h := range sd.hits {
-					if x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1 && h.action == "open" {
-						open(h.context)
-						draw()
-						break
+				// A suggestion's button wins where it meets its row's edge.
+				var hit *surfaceHit
+				for i, h := range sd.hits {
+					if x < h.x0 || x > h.x1 || y < h.y0 || y > h.y1 || (h.action != "send" && h.action != "open") {
+						continue
 					}
+					if hit == nil || h.action == "send" {
+						hit = &sd.hits[i]
+					}
+				}
+				if hit != nil {
+					if hit.action == "send" {
+						send(hit.context)
+					} else {
+						open(hit.context)
+					}
+					draw()
 				}
 				continue
 			}
@@ -142,6 +175,12 @@ func runSurfaceBoard(s *screen) error {
 				default:
 					scroll -= s.heightPt() * 0.8
 				}
+				draw()
+				continue
+			}
+			if k := ev.key; queued != nil && (k.is(keyEscape, 0) || k.is('u', 0)) {
+				queued = nil
+				say("Not sent")
 				draw()
 				continue
 			}

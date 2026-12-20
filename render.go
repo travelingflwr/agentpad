@@ -168,7 +168,11 @@ func demoAgents(now time.Time) []Agent {
 			Tasks:  []agentTask{{"1", "Find the quote styles", "done"}, {"2", "Draw quotes with a softer bar", "active"}, {"3", "Check it in light and dark", "pending"}},
 			Prompt: "Give the reader a quieter quote style", Started: now.Add(-4 * time.Minute)},
 		{SessionID: "3", Cwd: "/p/fieldnotes", State: stIdle, Said: "Issue 112 is drafted and the links all check out.",
-			Prompt: "Draft issue 112 from my notes", Updated: now.Add(-12 * time.Minute)},
+			Prompt: "Draft issue 112 from my notes", Updated: now.Add(-12 * time.Minute),
+			Card: &Card{Points: []CardPoint{
+				{Kind: "done", Text: "Drafted issue 112 from your notes; all links check out."},
+				{Kind: "question", Text: "Choose: post it to the tracker or keep it as a draft."},
+			}, Suggestions: []CardSuggestion{{Text: "Post issue 112"}, {Text: "Keep it as a draft"}}, Done: 0.4}},
 		{SessionID: "4", Cwd: "/p/garden-club", State: stEnded, Prompt: "Dedupe the seed swap list", Updated: now.Add(-50 * time.Minute)},
 	}
 }
