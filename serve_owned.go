@@ -407,6 +407,7 @@ func (o *ownedSet) await(s *server, a *ownedAgent, ev engineEvent, rid string) {
 				continue
 			}
 			a.e.send(ownedDecision(ev, res))
+			answered(a.session)
 			go s.refresh()
 			return
 		}

@@ -91,6 +91,7 @@ func runHook(args []string) error {
 	if in.Event == "PermissionRequest" && !owned {
 		if out := askForApproval(in); out != nil {
 			os.Stdout.Write(out)
+			answered(in.SessionID)
 		}
 	}
 	return nil
