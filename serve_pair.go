@@ -17,36 +17,13 @@ import (
 )
 
 func runPair(port int, local bool, png string) error {
-	ip, secure := "127.0.0.1", false
-	if si, ok := runningServeInfo(); ok && !local && si.TLSHost != "" {
-		ip, secure = si.TLSHost, true
-	} else if !local {
-		ips := tailscaleIPs()
-		if len(ips) == 0 {
-			return fmt.Errorf("no Tailscale address: start Tailscale, or use --local for the Simulator")
-		}
-		ip = ips[0]
-	}
 	if !serveRunning() {
 		fmt.Println("Note: agentpad serve isn't running. Start it so the phone can finish pairing.")
 	}
-	code, expires, err := newPairing()
+	link, expires, err := pairingLink(port, local)
 	if err != nil {
 		return err
 	}
-	host, _ := os.Hostname()
-	q := url.Values{}
-	q.Set("h", ip)
-	q.Set("p", strconv.Itoa(port))
-	q.Set("c", code)
-	if secure {
-		q.Set("s", "1") // HTTPS
-	}
-	if demoMode {
-		host = "studio"
-	}
-	q.Set("n", strings.Split(host, ".")[0])
-	link := "nod://pair?" + q.Encode()
 	c, err := qr.Encode(link, qr.M)
 	if err != nil {
 		return err
@@ -325,4 +302,36 @@ func runDemo() {
 			}
 		}
 	}
+}
+
+// pairingLink makes a single-use pairing code and returns the link a phone
+// scans to use it: nod://pair?h=HOST&p=PORT&c=CODE&n=NAME&s=1.
+func pairingLink(port int, local bool) (string, time.Time, error) {
+	ip, secure := "127.0.0.1", false
+	if si, ok := runningServeInfo(); ok && !local && si.TLSHost != "" {
+		ip, secure = si.TLSHost, true
+	} else if !local {
+		ips := tailscaleIPs()
+		if len(ips) == 0 {
+			return "", time.Time{}, fmt.Errorf("no Tailscale address: start Tailscale, or use --local for the Simulator")
+		}
+		ip = ips[0]
+	}
+	code, expires, err := newPairing()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	host, _ := os.Hostname()
+	q := url.Values{}
+	q.Set("h", ip)
+	q.Set("p", strconv.Itoa(port))
+	q.Set("c", code)
+	if secure {
+		q.Set("s", "1") // HTTPS
+	}
+	if demoMode {
+		host = "studio"
+	}
+	q.Set("n", strings.Split(host, ".")[0])
+	return "nod://pair?" + q.Encode(), expires, nil
 }

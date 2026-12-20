@@ -80,7 +80,7 @@ func pendingPath(session string) string {
 
 // cardsMode is AGENTPAD_CARDS: "off", "local" (no model call), or "on".
 func cardsMode() string {
-	switch v := strings.ToLower(os.Getenv("AGENTPAD_CARDS")); v {
+	switch v := strings.ToLower(setting("AGENTPAD_CARDS")); v {
 	case "off", "0", "no", "false":
 		return "off"
 	case "local":
@@ -90,7 +90,7 @@ func cardsMode() string {
 }
 
 func cardsModel() string {
-	if m := strings.TrimSpace(os.Getenv("AGENTPAD_CARDS_MODEL")); m != "" {
+	if m := strings.TrimSpace(setting("AGENTPAD_CARDS_MODEL")); m != "" {
 		return m
 	}
 	return "haiku"

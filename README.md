@@ -201,6 +201,11 @@ Claude: `agentpad install --settings try.json`, then `claude --settings try.json
 
 ## Settings
 
+Settings live in `~/.config/agentpad/settings.json`, which an app on the Mac
+can change through the bridge (`GET`/`PUT /v1/settings`, local token only).
+The same settings can also be set as environment variables, which win over
+the file:
+
 | Variable | |
 | --- | --- |
 | `AGENTPAD_APPROVALS=off` | keep permission prompts in the terminal; the board still works |
