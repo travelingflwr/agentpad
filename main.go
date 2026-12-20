@@ -77,6 +77,8 @@ func main() {
 		err = runInstall(args, false)
 	case "uninstall":
 		err = runInstall(args, true)
+	case "engine-probe":
+		err = runEngineProbe(args)
 	case "render":
 		err = runRender(args)
 	case "notice":
