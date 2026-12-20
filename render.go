@@ -14,7 +14,7 @@ import (
 
 func runRender(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: agentpad render (sheet|bash|board|surface) -o FILE")
+		return fmt.Errorf("usage: agentpad render (sheet|bash|board|chat|card|surface) -o FILE")
 	}
 	what := args[0]
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
@@ -32,6 +32,7 @@ func runRender(args []string) error {
 	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step; surface: the action's")
 	surfaceFile := fs.String("surface", "", "surface: the surface document to draw")
 	asleep := fs.Bool("asleep", false, "surface: draw buttons before they wake")
+	session := fs.String("session", "", "card: draw this session's saved card instead of the demo one")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -117,6 +118,30 @@ func runRender(args []string) error {
 			v.reload()
 		}
 		v.draw(r, img, s.widthPt(), s.heightPt())
+	case "card":
+		c := demoAgents(r.now)[2].Card
+		if *session != "" {
+			saved, ok := loadCard(*session)
+			if !ok {
+				return fmt.Errorf("no card for session %s", *session)
+			}
+			c = &saved
+		}
+		// Sized to the card: measure it, then draw it with a margin all round.
+		// The suggestions go under the points, as chips, the way chat shows them.
+		ch := &chatView{s: s, card: c}
+		const margin, gap = 12, 6
+		h := ch.drawCard(painter{r: r}, c, margin, s.widthPt()-margin, 0)
+		total := h + 2*margin
+		if len(c.Suggestions) > 0 {
+			total += gap + chipRowH
+		}
+		img = s.canvas(total)
+		r.paint(img)
+		ch.drawCard(painter{r: r, img: img}, c, margin, s.widthPt()-margin, margin)
+		if len(c.Suggestions) > 0 {
+			ch.drawChips(r, img, margin, s.widthPt()-margin, margin+h+gap)
+		}
 	case "chat":
 		c := &chatLog{path: *transcript, byID: map[string]int{}}
 		c.read()
@@ -134,7 +159,7 @@ func runRender(args []string) error {
 		}
 		ch.still(r, img)
 	default:
-		return fmt.Errorf("render what? sheet, bash or board")
+		return fmt.Errorf("render what? sheet, bash, board, chat, card or surface")
 	}
 	f, err := os.Create(*out)
 	if err != nil {

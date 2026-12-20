@@ -73,6 +73,26 @@ it. Every Claude Code session is a card:
 `j` `k` to move, **Enter** (or a click) jumps to the agent's pane, `x` forgets
 a card, `q` closes the board.
 
+## Turn cards
+
+When an agent finishes a turn, its card on the board, the chat and Nod say
+what happened in a few short points: green for done, amber for a decision or
+a step that's yours, red only for something that failed. Under them come up
+to two replies, ready to send. On the board, **1** or **2** sends one; it
+waits 1.5 s first, and **Esc** or **u** takes it back. In chat, **Tab** puts
+one in the box to edit.
+
+<p align="center">
+  <img src="docs/card-dark.png" width="460" alt="A turn card: issue 112 is drafted and its links check out; choose to post it or keep it as a draft; two replies, Post issue 112 and Keep it as a draft">
+</p>
+
+A headless Claude Code with Haiku writes the card from the reply and a
+digest of the turn (files edited, commands and how they ended, `git
+status`). It runs after the turn, so nothing waits for it, and it uses your
+own Claude Code login. A turn you watched finish gets a card from the reply
+alone, with no model call. Chat turns always get one.
+`agentpad render card -session ID` draws a session's card to a PNG.
+
 ## A Rexy Claude Code
 
 `agentpad chat [DIR]` is Claude Code as a Rex surface. The real Claude Code
@@ -175,6 +195,8 @@ Claude: `agentpad install --settings try.json`, then `claude --settings try.json
 | `AGENTPAD_QUESTIONS=off` | keep Claude's questions in the terminal |
 | `AGENTPAD_ALWAYS_FLOAT=1` | float the sheet even over the agent's own pane |
 | `AGENTPAD_THEME=light` or `dark` | fixed colors instead of following Rex |
+| `AGENTPAD_CARDS=off` or `local` | no turn cards, or cards from the reply alone with no model call |
+| `AGENTPAD_CARDS_MODEL=sonnet` | the model that writes the cards (default `haiku`) |
 | `AGENTPAD_SURFACES=on` | experimental: draw approval sheets from their live surface (catalog `live-surfaces/1`); anything it can't show whole falls back to the classic sheet |
 
 ## Credits
