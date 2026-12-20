@@ -69,6 +69,10 @@ func (a Agent) Project() string {
 	if a.Cwd == "" {
 		return "Claude"
 	}
+	// A Claude Code worktree (claude --worktree) belongs to its repository.
+	if repo, _, ok := strings.Cut(a.Cwd, "/.claude/worktrees/"); ok && repo != "" {
+		return filepath.Base(repo)
+	}
 	return filepath.Base(a.Cwd)
 }
 

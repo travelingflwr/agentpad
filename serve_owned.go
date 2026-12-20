@@ -85,6 +85,36 @@ func isGitRepo(dir string) bool {
 	return exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD").Run() == nil
 }
 
+// excludeWorktrees keeps Claude Code's worktrees out of the repository's
+// git status, in its own .git/info/exclude, which is never committed.
+func excludeWorktrees(dir string) {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--git-path", "info/exclude").Output()
+	if err != nil {
+		return
+	}
+	path := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	const line = "/.claude/worktrees/"
+	data, _ := os.ReadFile(path)
+	for _, l := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(l) == line || strings.TrimSpace(l) == ".claude/worktrees/" {
+			return
+		}
+	}
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
+		f.WriteString("\n")
+	}
+	f.WriteString("# Claude Code worktrees, for agents started from Nod (agentpad)\n" + line + "\n")
+}
+
 // worktreeName is a short name for a new agent's worktree, from its first
 // message: "nod-fix-the-login-redirect-3fa2".
 func worktreeName(text string) string {
@@ -247,6 +277,7 @@ func (s *server) handleNewAgent(w http.ResponseWriter, r *http.Request, d device
 		}
 		worktree = worktreeName(text)
 		entry["worktree"] = worktree
+		excludeWorktrees(in.Cwd)
 	}
 	session, err := s.owned.start(s, in.Cwd, worktree, text)
 	if err != nil {
