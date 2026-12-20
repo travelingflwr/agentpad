@@ -52,7 +52,7 @@ type ownedSet struct {
 }
 
 // startOwned is a variable, so tests can stand in for the engine.
-var startOwned = func(cwd, resume string) (*sdkEngine, error) {
+var startOwned = func(cwd, resume, worktree string) (*sdkEngine, error) {
 	bin, err := engineBinary()
 	if err != nil {
 		return nil, err
@@ -72,8 +72,42 @@ var startOwned = func(cwd, resume string) (*sdkEngine, error) {
 	if resume != "" {
 		start["resume"] = resume
 	}
+	if worktree != "" {
+		start["worktree"] = worktree
+	}
 	e.send(start)
 	return e, nil
+}
+
+// isGitRepo reports whether dir is a git repository with a commit, which a
+// worktree needs.
+func isGitRepo(dir string) bool {
+	return exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD").Run() == nil
+}
+
+// worktreeName is a short name for a new agent's worktree, from its first
+// message: "nod-fix-the-login-redirect-3fa2".
+func worktreeName(text string) string {
+	var words []string
+	for _, w := range strings.Fields(strings.ToLower(text)) {
+		w = strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, w)
+		if w != "" {
+			words = append(words, w)
+		}
+		if len(words) == 4 {
+			break
+		}
+	}
+	name := "nod"
+	if len(words) > 0 {
+		name += "-" + strings.Join(words, "-")
+	}
+	return name + "-" + newID()[:4]
 }
 
 // engineBinary finds agentpad-engine: AGENTPAD_ENGINE_BIN, beside agentpad,
@@ -151,10 +185,11 @@ func (s *server) handleFolders(w http.ResponseWriter, r *http.Request, d device)
 	type folder struct {
 		Path string `json:"path"`
 		Name string `json:"name"`
+		Git  bool   `json:"git"` // can start in a new worktree
 	}
 	out := []folder{}
 	for _, p := range recentFolders() {
-		out = append(out, folder{p, filepath.Base(p)})
+		out = append(out, folder{p, filepath.Base(p), isGitRepo(p)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"folders": out, "can_start": d.CanType})
 }
@@ -164,8 +199,9 @@ func (s *server) handleFolders(w http.ResponseWriter, r *http.Request, d device)
 // in a folder your agents have used lately.
 func (s *server) handleNewAgent(w http.ResponseWriter, r *http.Request, d device) {
 	var in struct {
-		Cwd  string `json:"cwd"`
-		Text string `json:"text"`
+		Cwd      string `json:"cwd"`
+		Text     string `json:"text"`
+		Worktree bool   `json:"worktree"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
@@ -203,7 +239,16 @@ func (s *server) handleNewAgent(w http.ResponseWriter, r *http.Request, d device
 		fail(http.StatusBadRequest, "folder", "Pick one of the folders your agents have used")
 		return
 	}
-	session, err := s.owned.start(s, in.Cwd, text)
+	worktree := ""
+	if in.Worktree {
+		if !isGitRepo(in.Cwd) {
+			fail(http.StatusBadRequest, "not git", "That folder isn't a git repository with a commit")
+			return
+		}
+		worktree = worktreeName(text)
+		entry["worktree"] = worktree
+	}
+	session, err := s.owned.start(s, in.Cwd, worktree, text)
 	if err != nil {
 		fail(http.StatusBadGateway, "failed", "Couldn't start it: "+err.Error())
 		return
@@ -228,11 +273,11 @@ func (o *ownedSet) running() int {
 
 // start runs a new engine in cwd, sends it text, and returns its session
 // once Claude Code has one.
-func (o *ownedSet) start(s *server, cwd, text string) (string, error) {
-	return o.launch(s, cwd, "", text)
+func (o *ownedSet) start(s *server, cwd, worktree, text string) (string, error) {
+	return o.launch(s, cwd, "", worktree, text)
 }
 
-func (o *ownedSet) launch(s *server, cwd, resume, text string) (string, error) {
+func (o *ownedSet) launch(s *server, cwd, resume, worktree, text string) (string, error) {
 	o.mu.Lock()
 	if o.agents == nil {
 		o.agents = map[string]*ownedAgent{}
@@ -242,7 +287,7 @@ func (o *ownedSet) launch(s *server, cwd, resume, text string) (string, error) {
 		return "", errors.New("too many agents running here already")
 	}
 	o.mu.Unlock()
-	e, err := startOwned(cwd, resume)
+	e, err := startOwned(cwd, resume, worktree)
 	if err != nil {
 		return "", err
 	}
@@ -256,6 +301,9 @@ func (o *ownedSet) launch(s *server, cwd, resume, text string) (string, error) {
 	if err := markOwned(ev.ID); err != nil {
 		e.stop()
 		return "", err
+	}
+	if ev.Cwd != "" {
+		cwd = ev.Cwd // the worktree, when there is one
 	}
 	a := &ownedAgent{session: ev.ID, cwd: cwd, e: e, busy: true, last: time.Now(), done: make(chan struct{})}
 	o.mu.Lock()
@@ -287,7 +335,9 @@ func (o *ownedSet) send(s *server, ag Agent, text string) (ok bool, err error) {
 		return true, a.e.send(map[string]any{"type": "send", "text": text})
 	}
 	o.mu.Unlock()
-	_, err = o.launch(s, ag.Cwd, ag.SessionID, text)
+	// Its recorded folder is the worktree, if it has one, so a resume
+	// carries on there.
+	_, err = o.launch(s, ag.Cwd, ag.SessionID, "", text)
 	return true, err
 }
 

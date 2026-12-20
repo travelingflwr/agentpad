@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func fakeEngine(t *testing.T) (logPath string) {
 	logPath = filepath.Join(t.TempDir(), "engine.log")
 	self, _ := os.Executable()
 	old := startOwned
-	startOwned = func(cwd, resume string) (*sdkEngine, error) {
+	startOwned = func(cwd, resume, worktree string) (*sdkEngine, error) {
 		env := append(os.Environ(), "FAKE_ENGINE=1", "FAKE_ENGINE_LOG="+logPath)
 		e, err := startSDKEngine(self, env...)
 		if err != nil {
@@ -82,6 +83,9 @@ func fakeEngine(t *testing.T) (logPath string) {
 		start := map[string]any{"type": "start", "cwd": cwd}
 		if resume != "" {
 			start["resume"] = resume
+		}
+		if worktree != "" {
+			start["worktree"] = worktree
 		}
 		e.send(start)
 		return e, nil
@@ -228,5 +232,27 @@ func TestOwnedDecision(t *testing.T) {
 	q := engineEvent{Type: "question", ID: "2"}
 	if d := ownedDecision(q, approvalResult{Decision: "answer", Answers: map[string]string{"a": "b"}}); d["type"] != "answer" {
 		t.Errorf("answer: %v", d)
+	}
+}
+
+func TestNewAgentInAWorktree(t *testing.T) {
+	logPath := fakeEngine(t)
+	s, dir := ownedServer(t)
+	trusted := device{CanType: true}
+	// Not a git repository yet.
+	if w := postNewAgent(s, trusted, map[string]any{"cwd": dir, "text": "hi", "worktree": true}); w.Code != http.StatusBadRequest {
+		t.Fatalf("not git: got %d", w.Code)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if w := postNewAgent(s, trusted, map[string]any{"cwd": dir, "text": "Fix the login redirect!", "worktree": true}); w.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	b, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(b), `"worktree":"nod-fix-the-login-redirect-`) {
+		t.Errorf("no worktree in %s", b)
 	}
 }
