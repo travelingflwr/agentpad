@@ -212,3 +212,90 @@ func TestRunCard(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestCardEvent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var started []string
+	old := startCard
+	startCard = func(s string) error { started = append(started, s); return nil }
+	t.Cleanup(func() { startCard = old })
+
+	recordEvent(hookInput{SessionID: "s1", Event: "UserPromptSubmit", Prompt: "fix it"})
+	recordEvent(hookInput{SessionID: "s1", Event: "PreToolUse", ToolName: "Edit"})
+
+	// A turn that used a tool: a marker, and the card process started.
+	cardEvent(hookInput{SessionID: "s1", Event: "Stop", LastMessage: "Fixed."})
+	p, ok := loadPending("s1")
+	if !ok || p.Reply != "Fixed." || p.Nonce == "" || p.Turn.IsZero() || len(started) != 1 {
+		t.Fatalf("pending %+v %v, started %v", p, ok, started)
+	}
+
+	// A subagent's stop isn't the turn's end.
+	cardEvent(hookInput{SessionID: "s1", Event: "Stop", AgentID: "a1", LastMessage: "sub"})
+	if len(started) != 1 {
+		t.Error("a subagent's stop started a card")
+	}
+
+	// A new prompt clears the marker and the old card.
+	saveCard("s1", Card{Points: []CardPoint{{Kind: "done", Text: "Old."}}})
+	recordEvent(hookInput{SessionID: "s1", Event: "UserPromptSubmit", Prompt: "hi"})
+	cardEvent(hookInput{SessionID: "s1", Event: "UserPromptSubmit", Prompt: "hi"})
+	if _, ok := loadPending("s1"); ok {
+		t.Error("the marker stayed after a new prompt")
+	}
+	if _, ok := loadCard("s1"); ok {
+		t.Error("the old card stayed after a new prompt")
+	}
+
+	// A short chat reply with no tools: no card.
+	cardEvent(hookInput{SessionID: "s1", Event: "Stop", LastMessage: "Hello!"})
+	if _, ok := loadPending("s1"); ok || len(started) != 1 {
+		t.Error("a short reply got a card")
+	}
+	// A long one does.
+	cardEvent(hookInput{SessionID: "s1", Event: "Stop", LastMessage: strings.Repeat("word ", 100)})
+	if len(started) != 2 {
+		t.Error("a long reply got no card")
+	}
+
+	// Cards off: nothing.
+	t.Setenv("AGENTPAD_CARDS", "off")
+	recordEvent(hookInput{SessionID: "s1", Event: "PreToolUse", ToolName: "Bash"})
+	cardEvent(hookInput{SessionID: "s1", Event: "Stop", LastMessage: "Ran it."})
+	if len(started) != 2 {
+		t.Error("cards off still started one")
+	}
+}
+
+func TestRunCardWhileWatching(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	recordEvent(hookInput{SessionID: "s1", Event: "UserPromptSubmit", Prompt: "fix it"})
+	data, _ := json.Marshal(cardPending{Turn: time.Now().UTC(), Reply: "Fixed the test. More words.", Nonce: "n"})
+	os.WriteFile(pendingPath("s1"), data, 0o600)
+
+	oldWatch := watchingAgent
+	watchingAgent = func(Agent) bool { return true }
+	t.Cleanup(func() { watchingAgent = oldWatch })
+	called := fakeClaude(t, nil, errors.New("should not be called"))
+
+	runCard([]string{"s1"})
+	c, ok := loadCard("s1")
+	if !ok || c.By != "local" || c.Points[0].Text != "Fixed the test." || *called != "" {
+		t.Errorf("card %+v %v, claude called: %v", c, ok, *called != "")
+	}
+}
+
+func TestHookIgnoresCardRuns(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("AGENTPAD_CARD", "1")
+	r, w, _ := os.Pipe()
+	w.WriteString(`{"session_id":"card-run","hook_event_name":"UserPromptSubmit","prompt":"write a card"}`)
+	w.Close()
+	oldIn := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = oldIn })
+	runHook(nil)
+	if _, ok := loadAgent("card-run"); ok {
+		t.Error("a card run showed up as an agent")
+	}
+}

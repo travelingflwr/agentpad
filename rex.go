@@ -234,6 +234,16 @@ func (v sessionView) windowOf(block string) (id, label string) {
 	return "", ""
 }
 
+// lookingAt reports whether you're looking at a pane: its session is open
+// in a Rex app, and the pane has focus in that session's active window.
+func lookingAt(session, block string, watched []string) bool {
+	if session == "" || block == "" || !contains(watched, session) {
+		return false
+	}
+	v, err := viewSession("", session)
+	return err == nil && v.focusedBlock() == block
+}
+
 // watchedSessions are the sessions a Rex app (not a CLI) has open: where
 // you are looking.
 func watchedSessions(server string) []string {
