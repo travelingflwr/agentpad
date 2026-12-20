@@ -149,7 +149,9 @@ plus no suggestions. This is also what shows while a card is being made.
 - `kind`: `done`, `info`, `question`, `action`, `warning`, `error`,
   `waiting`. Each has a color and glyph from the Rex theme (done green,
   question and action amber, warning amber outline, error red, info and
-  waiting the muted foreground).
+  waiting the muted foreground). `error` is only for something that ran and
+  failed, or work that can't go on: a check not yet done is an `action` or a
+  `warning`, because the board shows an `error` lead point as "Done, failed".
 - `key`: words of the text to draw in bold. Optional.
 - `suggestions`: 0–2. `text` is a message in the user's voice, at most about
   60 characters. `command` is a slash command or `!` shell line that the
