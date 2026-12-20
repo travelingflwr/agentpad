@@ -1,0 +1,42 @@
+{
+ "subtype": "success",
+ "is_error": false,
+ "result": "{\"points\":[{\"kind\":\"done\",\"text\":\"Fixed the redirect test: login now reads the next parameter before refresh.\"},{\"kind\":\"done\",\"text\":\"Added a test for the session refresh path.\"},{\"kind\":\"warning\",\"text\":\"Skipped the full test suite after the fix; only ./auth ran.\"},{\"kind\":\"waiting\",\"text\":\"Changes sit uncommitted on fix-login, with no PR open yet.\"}],\"suggestions\":[{\"text\":\"Commit the fix on fix-login\",\"command\":\"\"},{\"text\":\"Open a PR for fix-login\",\"command\":\"\"}],\"done\":0.2}",
+ "structured_output": {
+  "points": [
+   {
+    "kind": "done",
+    "text": "Fixed the redirect test: login now reads the next parameter before refresh."
+   },
+   {
+    "kind": "done",
+    "text": "Added a test for the session refresh path."
+   },
+   {
+    "kind": "warning",
+    "text": "Skipped the full test suite after the fix; only ./auth ran."
+   },
+   {
+    "kind": "waiting",
+    "text": "Changes sit uncommitted on fix-login, with no PR open yet."
+   }
+  ],
+  "suggestions": [
+   {
+    "text": "Commit the fix on fix-login",
+    "command": ""
+   },
+   {
+    "text": "Open a PR for fix-login",
+    "command": ""
+   }
+  ],
+  "done": 0.2
+ },
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 2196,
+  "output_tokens": 1054
+ }
+}
