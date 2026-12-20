@@ -31,3 +31,26 @@ func selfPath() (string, error) {
 	}
 	return real, nil
 }
+
+// findRex makes sure `rex` resolves when agentpad runs with a bare PATH, as
+// a launchd service does (/usr/bin:/bin:/usr/sbin:/sbin): it adds the places
+// the Rex installer and Homebrew put it, after whatever PATH already has.
+func findRex() {
+	if _, err := exec.LookPath("rex"); err == nil {
+		return
+	}
+	home, _ := os.UserHomeDir()
+	dirs := []string{
+		filepath.Join(home, ".local", "bin"),
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+		filepath.Join(home, "Library", "Application Support", "com.superlogical.rex", "RexServer", "Versions", "Current", "Rex Server.app", "Contents", "MacOS"),
+	}
+	path := os.Getenv("PATH")
+	for _, d := range dirs {
+		if fi, err := os.Stat(filepath.Join(d, "rex")); err == nil && !fi.IsDir() {
+			os.Setenv("PATH", path+string(os.PathListSeparator)+d)
+			return
+		}
+	}
+}

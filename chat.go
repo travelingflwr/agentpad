@@ -8,6 +8,7 @@ package main
 // Ctrl+O shows the engine's own terminal, which keeps working throughout.
 
 import (
+	"errors"
 	"bufio"
 	"encoding/base64"
 	"encoding/json"
@@ -292,7 +293,7 @@ func sendPrompt(session, block, text string) error {
 	for _, p := range images {
 		// rex send types TEXT as given; the bracketed-paste marks make it a paste.
 		if out, err := exec.Command("rex", "send", "-s", session, "-b", block, "--", "\x1b[200~"+p+"\x1b[201~").CombinedOutput(); err != nil {
-			return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+			return rexFailed(err, out)
 		}
 		time.Sleep(250 * time.Millisecond) // Claude Code reads the file before the next paste
 	}
@@ -301,7 +302,7 @@ func sendPrompt(session, block, text string) error {
 		return nil
 	}
 	if out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", rest).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return rexFailed(err, out)
 	}
 	return nil
 }
@@ -1905,4 +1906,13 @@ func cutBytes(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// rexFailed is a failed rex call as an error: what rex said, else why it
+// didn't run.
+func rexFailed(err error, out []byte) error {
+	if msg := strings.TrimSpace(string(out)); msg != "" {
+		return errors.New(msg)
+	}
+	return fmt.Errorf("rex: %v", err)
 }
