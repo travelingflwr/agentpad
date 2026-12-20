@@ -132,3 +132,17 @@ func TestEditDeny(t *testing.T) {
 		t.Errorf("remove should leave nothing behind: %s", back)
 	}
 }
+
+func TestOfferLatestKeepsNewest(t *testing.T) {
+	ch := make(chan []byte, 2)
+	for _, m := range []string{"1", "2", "3", "4"} {
+		offerLatest(ch, []byte(m))
+	}
+	var got []string
+	for len(ch) > 0 {
+		got = append(got, string(<-ch))
+	}
+	if len(got) != 2 || got[1] != "4" {
+		t.Fatalf("queue = %v, want the newest last", got)
+	}
+}
