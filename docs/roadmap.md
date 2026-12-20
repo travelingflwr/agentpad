@@ -130,8 +130,18 @@ feeds the existing live chat surface in Rune. Measure:
 - whether a watched-agent session and an owned one can share one board
   and Nod without either noticing
 
+The same test also answers the language question (2026-12-20: agentpad
+isn't tied to Go). It measures:
+
+- how long a Bun-compiled `agentpad hook` takes to start, next to the Go
+  one (it runs on every tool call, so it must stay at a few milliseconds)
+- where the chat model is easier to keep: in TypeScript next to the SDK's
+  types, or in Go
+- how much of agentpad would move if the TypeScript side grew to be the
+  whole of it
+
 **Done when** we choose to move chat to the owned engine, or write down why
-not.
+not, and decide how much of agentpad stays in Go.
 
 ### 2. Send and start from anywhere
 - `POST /v1/agents/{session}/send` for free text, not only suggestions, from
