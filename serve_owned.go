@@ -1,7 +1,7 @@
 package main
 
 // Owned agents: Claude Code sessions agentpad runs itself, through
-// agentpad-engine (engine/), with no terminal. Nod starts one with
+// agentpad-engine (engine/), with no terminal. Gadwall starts one with
 // POST /v1/agents and sends to it as to any other agent.
 //
 // Its hooks still run, so the board records it as usual; with
@@ -112,7 +112,7 @@ func excludeWorktrees(dir string) {
 	if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
 		f.WriteString("\n")
 	}
-	f.WriteString("# Claude Code worktrees, for agents started from Nod (agentpad)\n" + line + "\n")
+	f.WriteString("# Claude Code worktrees, for agents started from Gadwall (agentpad)\n" + line + "\n")
 }
 
 // worktreeName is a short name for a new agent's worktree, from its first
@@ -178,7 +178,7 @@ func claudeBinary() string {
 }
 
 // recentFolders is where your agents have worked lately, most recent first:
-// the folders Nod offers for a new agent.
+// the folders Gadwall offers for a new agent.
 func recentFolders() []string {
 	type seen struct {
 		dir string

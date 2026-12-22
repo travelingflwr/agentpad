@@ -1,6 +1,6 @@
 package main
 
-// `agentpad serve` is the bridge for Nod, the iPhone remote: a small JSON
+// `agentpad serve` is the bridge for Gadwall, the iPhone remote: a small JSON
 // API over the same files the board and the sheets use. It lists the
 // agents, plan usage and open requests, streams changes, and takes answers
 // by writing the very <id>.result.json a sheet writes, so the sheets, the
@@ -57,7 +57,7 @@ func serveActive() bool {
 	return len(loadDevices()) > 0
 }
 
-const serveUsage = `agentpad serve: the bridge for the Nod iPhone app
+const serveUsage = `agentpad serve: the bridge for the Gadwall iPhone app
 
   agentpad serve [--port N] [--demo]   run the bridge (localhost and Tailscale only)
   agentpad serve pair [--local] [--png FILE]
@@ -1346,7 +1346,7 @@ func runPushTest(args []string) error {
 		if len(args) > 0 && !strings.HasPrefix(d.ID, args[0]) || d.APNsToken == "" {
 			continue
 		}
-		if err := p.push(d, alert{Title: "Nod", Body: "Test notification from your Mac", Thread: "test"}); err != nil {
+		if err := p.push(d, alert{Title: "Gadwall", Body: "Test notification from your Mac", Thread: "test"}); err != nil {
 			fmt.Printf("%s: %v\n", d.Name, err)
 			continue
 		}
@@ -1354,7 +1354,7 @@ func runPushTest(args []string) error {
 		sent++
 	}
 	if sent == 0 {
-		return errors.New("no device with push registered: open Nod on the phone and allow notifications")
+		return errors.New("no device with push registered: open Gadwall on the phone and allow notifications")
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
 package main
 
-// Live Activities: Nod's Lock Screen and Dynamic Island view of your agents,
-// for devices that turned it on in Nod's settings. Each agent's name and
+// Live Activities: Gadwall's Lock Screen and Dynamic Island view of your agents,
+// for devices that turned it on in Gadwall's settings. Each agent's name and
 // state go through Apple's push service, never commands or files.
 //
 // With it on, the bridge starts an activity (push-to-start) when an agent
@@ -222,7 +222,7 @@ func (p *apnsDirect) pushLive(env, token string, payload any, prio int) error {
 }
 
 // handleLive turns Live Activities on or off for the device, and takes its
-// push-to-start token and its current activity's token as Nod gets them.
+// push-to-start token and its current activity's token as Gadwall gets them.
 func (s *server) handleLive(w http.ResponseWriter, r *http.Request, d device) {
 	var in struct {
 		Enabled       *bool  `json:"enabled"`

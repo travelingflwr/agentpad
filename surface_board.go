@@ -118,7 +118,7 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 			{"id": "agent-doing", "component": "Text", "tone": "muted", "text": path("doing")},
 		}},
 		// open has no answer: it doesn't end the surface, it asks the host to
-		// show that agent (focus its pane on the Mac, its page in Nod).
+		// show that agent (focus its pane on the Mac, its page in Gadwall).
 		// send has no answer either: it sends a suggestion to that agent,
 		// after a moment in which it can be taken back.
 		Actions: map[string]surfaceAction{"open": {Label: "Open"}, "send": {Label: "Send"}},

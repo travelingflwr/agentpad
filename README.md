@@ -75,7 +75,7 @@ a card, `q` closes the board.
 
 ## Turn cards
 
-When an agent finishes a turn, its card on the board, the chat and Nod say
+When an agent finishes a turn, its card on the board, the chat and Gadwall say
 what happened in a few short points: green for done, amber for a decision or
 a step that's yours, red only for something that failed. Under them come up
 to two replies, ready to send. On the board, **1** or **2** sends one; it
@@ -96,7 +96,7 @@ alone, with no model call. Chat turns always get one.
 ## Agents you start from your phone
 
 With `agentpad serve` running and a phone you've trusted to type
-(`agentpad serve trust DEVICE`), Nod can start an agent: pick one of the
+(`agentpad serve trust DEVICE`), Gadwall can start an agent: pick one of the
 folders your agents have worked in lately and say what it should do. It needs
 nothing open on the Mac. agentpad runs it itself through `agentpad-engine`, a
 small helper on the Claude Agent SDK that ships beside `agentpad`. The session

@@ -544,13 +544,13 @@ func runSurfacePane(s *screen, id string) error {
 }
 
 // closeSurface takes a surface off every screen: the Mac pane sees its
-// document go and closes, and serve stops sending it to Nod. Its events stay,
+// document go and closes, and serve stops sending it to Gadwall. Its events stay,
 // for a wait that's still reading them.
 func closeSurface(id string) {
 	os.Rename(liveSurfacePath(id), liveSurfacePath(id)+".closed")
 }
 
-// openSurfaces are the live surfaces showing now, oldest first, for Nod.
+// openSurfaces are the live surfaces showing now, oldest first, for Gadwall.
 func openSurfaces() []json.RawMessage {
 	paths, _ := filepath.Glob(filepath.Join(surfacesDir(), "*.json"))
 	type entry struct {

@@ -4,7 +4,7 @@ package main
 // AGENTPAD_SURFACES=on. Everything around the drawing stays the classic
 // sheet's: answered elsewhere, Claude moving on, the deadline, Escape. What
 // the buttons are, when they wake and what asks "are you sure?" come from
-// the surface's actions, as they do in Rune and in Nod.
+// the surface's actions, as they do in Rune and in Gadwall.
 //
 // A request the surface can't show whole (too long, or too tall for the
 // pane) falls back to the classic sheet, which scrolls.

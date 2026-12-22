@@ -23,11 +23,11 @@ reading the whole reply.
 - **Chat.** Under the turn's last reply, as a small card with the
   suggestions as buttons above the composer. Clicking one fills the
   composer; Enter sends. (Chat is where you edit before sending.)
-- **Nod.** `GET /v1/state` and `/v1/agents/{session}` carry the card; the
+- **Gadwall.** `GET /v1/state` and `/v1/agents/{session}` carry the card; the
   "finished" push uses the first point as its body. Tapping a suggestion
   sends it (see Sending).
 - **Live surfaces.** The board and chat surfaces get the card in their data
-  model, so Rune and Nod draw it with no extra work.
+  model, so Rune and Gadwall draw it with no extra work.
 
 ## Making the card
 
@@ -44,8 +44,8 @@ pane has focus in the session the Rex app is showing. An agent with an
 agentpad chat always gets a model card: there the suggestions are the
 point, and you're nearly always looking at the chat.
 That turn gets the local card instead (see Fallback with no model), so the
-board and Nod still have something to show later. Known cost: if you read
-the reply, walk away, and check Nod later, that turn has no suggestions.
+board and Gadwall still have something to show later. Known cost: if you read
+the reply, walk away, and check Gadwall later, that turn has no suggestions.
 
 ### How
 The hook must return in milliseconds, so it doesn't make the card itself.
@@ -184,14 +184,14 @@ Fixed, versioned in the binary (`cardPromptV1`). In summary:
 A suggestion is sent as a prompt only when the agent is idle. If it's
 working or asking, the button is dimmed.
 
-- **Board and Nod:** a tap sends it after 1.5 s, with Undo for that long
-  (Esc on the Mac, a button in Nod). It uses `sendPrompt` (`rex send
+- **Board and Gadwall:** a tap sends it after 1.5 s, with Undo for that long
+  (Esc on the Mac, a button in Gadwall). It uses `sendPrompt` (`rex send
   --submit`) to the agent's block, the path chat already uses.
 - **Bridge:** `POST /v1/agents/{session}/send` with
   `{"suggestion": 0}`. In v1 it takes only an index into the current card,
   checked against the card's `turn`. Free text comes in step 2.
 - A `command` suggestion that starts with `!` is shown but not sendable from
-  Nod in v1. Shell lines stay on the Mac.
+  Gadwall in v1. Shell lines stay on the Mac.
 - Every remote send goes in `agentpad serve log`, the same as remote
   decisions.
 
@@ -263,7 +263,7 @@ saying what it does and how to turn it off.
 5. `chat_surface.go` + Go chat: the card under the last reply, and
    suggestions as buttons that fill the composer.
 6. `serve.go`: the card in state and agent JSON, the push body, and
-   `POST /v1/agents/{session}/send` (index only). The Nod side: the card view
+   `POST /v1/agents/{session}/send` (index only). The Gadwall side: the card view
    and the suggestion buttons.
 7. `agentpad render card` for screenshots; README section.
 

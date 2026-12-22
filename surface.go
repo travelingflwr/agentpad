@@ -2,12 +2,12 @@ package main
 
 // A request as a live surface: the approval sheet described as data (an A2UI
 // view in the live-surfaces/1 catalog) instead of drawn, so any renderer can
-// show it: agentpad's own, Rune in a Rex pane, or Nod. The view says what's
+// show it: agentpad's own, Rune in a Rex pane, or Gadwall. The view says what's
 // there; the actions say what the answers do and how carefully they're
 // asked. Waiting before the button wakes and "are you sure?" live with the
 // action, so a renderer can't leave them out by drawing differently.
 //
-//   agentpad surface [REQUEST.json]   a request as serve sends it to Nod
+//   agentpad surface [REQUEST.json]   a request as serve sends it to Gadwall
 //   agentpad surface board [SNAPSHOT.json]   the agent board (surface_board.go)
 //   agentpad surface show|update|wait  live surfaces anyone can drive (surface_live.go)
 

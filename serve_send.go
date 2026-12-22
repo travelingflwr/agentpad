@@ -1,6 +1,6 @@
 package main
 
-// POST /v1/agents/{session}/send: Nod sends a message to an agent, which
+// POST /v1/agents/{session}/send: Gadwall sends a message to an agent, which
 // agentpad types into its pane as you would.
 //
 // Any paired device can send one of the turn card's suggestions, by number,

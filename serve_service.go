@@ -128,7 +128,7 @@ func systemdService(self string, port int, remove bool) error {
 		return err
 	}
 	body := fmt.Sprintf(`[Unit]
-Description=agentpad serve: the bridge for the Nod iPhone remote
+Description=agentpad serve: the bridge for the Gadwall iPhone remote
 After=network-online.target
 
 [Service]

@@ -150,7 +150,7 @@ func (p *apnsDirect) push(d device, a alert) error {
 	}
 	if a.RequestID != "" {
 		payload["rid"] = a.RequestID
-		// Nod's service extension fetches the request from this Mac and shows
+		// Gadwall's service extension fetches the request from this Mac and shows
 		// it on the phone, so the command never passes through Apple.
 		aps := payload["aps"].(map[string]any)
 		aps["mutable-content"] = 1

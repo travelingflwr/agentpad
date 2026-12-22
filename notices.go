@@ -2,7 +2,7 @@ package main
 
 // Notices are things worth knowing that aren't requests: nothing waits on
 // them. A tool drops one off (`agentpad notice ID < notice.json`), the
-// bridge shows it on Nod until it's dismissed or taken back
+// bridge shows it on Gadwall until it's dismissed or taken back
 // (`agentpad notice --clear ID`). The first is rextask's "changed since
 // you approved".
 

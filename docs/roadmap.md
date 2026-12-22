@@ -8,7 +8,7 @@ and interface text.
 
 One is an inbox for CLI coding agents on Mac, iPhone and Linux. It reads the
 agents' files, types into their terminals, and adds a cloud layer on top:
-recaps, routing, memory and bots. agentpad and Nod already cover the core
+recaps, routing, memory and bots. agentpad and Gadwall already cover the core
 loop, and in some places do it better:
 
 - **Safer approvals.** A sheet shows the diff, Allow waits until you've read
@@ -20,7 +20,7 @@ loop, and in some places do it better:
 - **Native to Rex.** Live surfaces, sheets that float to the screen you're
   looking at, tab markers, and drawn rendering. In One, Rex is "beta, must
   be open".
-- **A detailed phone view.** Nod has push notifications, Live Activities,
+- **A detailed phone view.** Gadwall has push notifications, Live Activities,
   Claude Code's recap, the pull request, files touched, cost and ports.
 
 **Ground rule for everything below:** no agentpad server, and no third-party
@@ -32,7 +32,7 @@ on the user's own subscription.
 | Area | One has | agentpad today |
 | --- | --- | --- |
 | Turn cards | 1–4 point recap, up to 2 replies you can send with one tap, "how likely done", small visuals | Claude Code's own `away_summary`, the start of the last reply |
-| Sending | Reply to any agent or start one, from the Mac inbox or the phone; 1.5 s undo | Chat surface only; Nod answers requests and surface actions |
+| Sending | Reply to any agent or start one, from the Mac inbox or the phone; 1.5 s undo | Chat surface only; Gadwall answers requests and surface actions |
 | Inbox | One list of what needs you and what finished; 1/2/3 answers | Board (state first), sheets |
 | Persistence | Bots (named, pinned, wake up), working memory, "watch" check-ins, scheduled tasks, auto-continue after a usage limit | Sessions come and go |
 | Routing | Type or say one message; it goes to the right agent or starts one | None |
@@ -52,7 +52,7 @@ sees them through hooks and the transcript, and types into their pane. This
 is the only way to see an agent agentpad didn't start, so it stays as it is.
 
 **Owned agents** are the ones agentpad starts itself: chat, agents started
-from Nod or the inbox, and the router. These run on the Agent SDK, the way
+from Gadwall or the inbox, and the router. These run on the Agent SDK, the way
 T3 Code runs Claude. agentpad owns the process, so it gets typed events
 instead of terminal text, and calls instead of keystrokes.
 
@@ -69,7 +69,7 @@ set the model or the permission mode, resume, fork.
 
 agentpad keeps one chat model built from those events, and any view can
 draw it. Today that means a live surface for Rune in a Rex pane, the Go and
-tui renderers, and Nod. Later it can mean whatever block types Superlogical
+tui renderers, and Gadwall. Later it can mean whatever block types Superlogical
 adds to Rex. The chat experience is designed once, in the model and its
 actions, not separately for each view. And none of it depends on what
 Claude Code's terminal interface happens to show.
@@ -85,7 +85,7 @@ open their own screen, and approvals through a result file.
   per line in each direction. The SDK, which T3's adapter shows has many
   edge cases (resume, interrupts, deadlocks), stays behind this one boundary.
 - **Go stays in charge.** State, the chat model, surfaces, the bridge and
-  Nod all stay in agentpad. The helper only turns SDK calls into events and
+  Gadwall all stay in agentpad. The helper only turns SDK calls into events and
   events into SDK calls.
 - **Considered and not chosen:** speaking the SDK's stream-json control
   protocol directly from Go. It would mean one binary, but that protocol
@@ -115,7 +115,7 @@ is last, at the user's choice.
 ### 1. Turn cards: recap and next steps
 After each finished turn, a short card: what happened, what's open, and up to
 two replies ready to send. It shows on the board, under the turn in chat, and
-in Nod and its push notification. Written by a headless Claude Code (Haiku)
+in Gadwall and its push notification. Written by a headless Claude Code (Haiku)
 from the reply plus a turn digest (edits, commands and their results, git
 status), and skipped while you are watching the agent. **Spec: [spec-turn-cards.md](spec-turn-cards.md).**
 
@@ -128,7 +128,7 @@ feeds the existing live chat surface in Rune. Measure:
 - start-up time and memory, compared with the current engine terminal
 - binary size, and whether the Homebrew formula stays simple
 - whether a watched-agent session and an owned one can share one board
-  and Nod without either noticing
+  and Gadwall without either noticing
 
 The same test also answers the language question (2026-12-20: agentpad
 isn't tied to Go). It measures:
@@ -145,12 +145,12 @@ not, and decide how much of agentpad stays in Go.
 
 ### 2. Send and start from anywhere
 - `POST /v1/agents/{session}/send` for free text, not only suggestions, from
-  Nod and the board. For a watched agent it types into the pane; for an
+  Gadwall and the board. For a watched agent it types into the pane; for an
   owned one it streams input to the engine.
 - `POST /v1/agents` starts an owned agent in a folder, with a worktree
   choice. It needs no Rex pane, so starting one from the phone works even
   when nothing is open on the Mac.
-- Every send waits 1.5 s with an Undo: Esc on the Mac, a button in Nod.
+- Every send waits 1.5 s with an Undo: Esc on the Mac, a button in Gadwall.
 - A send waits while the agent is asking something (as chat already does).
 
 Status (2026-12-20, branch `owned-agents`): the bridge side is built.
@@ -164,7 +164,7 @@ the worktree choice, and an interrupt from the phone.
 ### 3. Inbox
 `agentpad inbox` (docked, floating, or as a live surface): requests and
 finished cards in one list, newest first. 1/2/3 answer a question or send a
-suggestion, `e` clears, `j`/`k` move, Enter goes to the pane. Nod gets the
+suggestion, `e` clears, `j`/`k` move, Enter goes to the pane. Gadwall gets the
 same list as its home tab. A global Rex shortcut opens it.
 
 ### 4. Agents that stay
@@ -176,7 +176,7 @@ same list as its home tab. A global Rex shortcut opens it.
   resets, and agentpad sends "continue" then, if you turn that on.
 
 ### 5. Router and memory
-One message, from the inbox or Nod, with no agent picked. A long-running
+One message, from the inbox or Gadwall, with no agent picked. A long-running
 owned agent reads the board (folders, last prompts, cards) and a memory
 file, then sends the message to an agent or proposes a new one. The choice
 is shown and can be undone, the same as a send. Memory is a plain Markdown
@@ -184,13 +184,13 @@ file you can edit; the router adds lines only when you confirm them.
 
 ### 6. More agents, more machines
 - **Codex first.** Its hooks and session files fill the same `Agent` record,
-  and the board, cards and Nod stay agent-neutral.
+  and the board, cards and Gadwall stay agent-neutral.
 - **Linux.** `agentpad serve` already runs under systemd. Add pairing that
   works without Tailscale (an outbound relay, end-to-end encrypted), only if
   Tailscale turns out to be a real barrier.
 
 ### 7. Voice (last)
-- **Nod:** hold to talk. Speech to text runs on the device (Apple Speech),
+- **Gadwall:** hold to talk. Speech to text runs on the device (Apple Speech),
   then the text goes through the step 2 send, or the step 5 router.
 - **Mac:** a Rex shortcut records; drag over a region to attach a screenshot
   (already supported as an attachment in chat).

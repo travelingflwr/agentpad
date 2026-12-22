@@ -110,7 +110,7 @@ func runBoard(args []string) error {
 		}
 		a := agents[i]
 		if a.Owned {
-			say("Started from Nod: it has no pane, so talk to it there")
+			say("Started from Gadwall: it has no pane, so talk to it there")
 			return
 		}
 		if a.RexSession == "" || a.RexBlock == "" {

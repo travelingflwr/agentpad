@@ -37,8 +37,8 @@ func runPair(port int, local bool, png string) error {
 	}
 	fmt.Println()
 	printQR(c)
-	fmt.Printf("\nScan this with Nod (Settings → Pair with a Mac). It works once, until %s.\n", expires.Format("15:04"))
-	fmt.Println("Or paste this link in Nod:", link)
+	fmt.Printf("\nScan this with Gadwall (Settings → Pair with a Mac). It works once, until %s.\n", expires.Format("15:04"))
+	fmt.Println("Or paste this link in Gadwall:", link)
 	fmt.Println("Waiting for the phone… (Ctrl+C to stop)")
 
 	before := map[string]bool{}

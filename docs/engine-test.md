@@ -1,6 +1,6 @@
 # Engine test (roadmap step 1b), 2026-12-20
 
-The question: should chat, and agents started from Nod, run on an engine
+The question: should chat, and agents started from Gadwall, run on an engine
 agentpad owns (the Agent SDK) instead of a Claude Code terminal in a Rex
 pane? And is Go a limit?
 
@@ -70,7 +70,7 @@ and sign-in. Every step passed.
 
 ## Recommendation
 
-Move chat to the owned engine, and use it for agents started from Nod
+Move chat to the owned engine, and use it for agents started from Gadwall
 (step 2's `POST /v1/agents`). Watched agents keep hooks and the terminal.
 
 Before that:

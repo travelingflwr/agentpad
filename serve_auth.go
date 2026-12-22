@@ -37,7 +37,7 @@ type device struct {
 	// a card's suggestions. Set only on the Mac (agentpad serve trust).
 	CanType bool `json:"can_type,omitempty"`
 
-	// Live Activities (serve_live.go), when turned on in Nod.
+	// Live Activities (serve_live.go), when turned on in Gadwall.
 	LiveOn    bool   `json:"live_on,omitempty"`
 	LiveStart string `json:"live_start_token,omitempty"` // push-to-start
 	LiveToken string `json:"live_token,omitempty"`       // the current activity

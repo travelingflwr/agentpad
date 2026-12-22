@@ -19,13 +19,13 @@ const usage = `agentpad: Claude Code, at home in Rex
   agentpad float                          the agent board in a floating window (again to close)
   agentpad board                          run the board in this pane
 
-  agentpad serve [pair|devices|revoke]   the bridge for Nod, the iPhone remote: agents,
+  agentpad serve [pair|devices|revoke]   the bridge for Gadwall, the iPhone remote: agents,
                                           approvals and questions over Tailscale
 
   agentpad install [--settings FILE]      add agentpad's hooks to Claude Code's settings
   agentpad uninstall [--settings FILE]    take them out again
   agentpad render (sheet|board) -o FILE   draw a demo picture, for checking the look
-  agentpad notice ID < notice.json        show a notice on Nod (title, project, text, lines);
+  agentpad notice ID < notice.json        show a notice on Gadwall (title, project, text, lines);
                                           agentpad notice --clear ID takes it back
   agentpad card SESSION                   write the turn card for a session's finished turn
                                           (the Stop hook runs it; AGENTPAD_CARDS=off|local)
