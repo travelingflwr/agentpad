@@ -35,10 +35,11 @@ const servePort = 7391
 // serveInfo is serve.json in the state dir, so the hook can tell the bridge
 // is up.
 type serveInfo struct {
-	PID     int       `json:"pid"`
-	Port    int       `json:"port"`
-	Started time.Time `json:"started"`
-	TLSHost string    `json:"tls_host,omitempty"` // the Tailscale name served over HTTPS
+	PID      int       `json:"pid"`
+	Port     int       `json:"port"`
+	Started  time.Time `json:"started"`
+	TLSHost  string    `json:"tls_host,omitempty"` // the Tailscale name served over HTTPS
+	Settling bool      `json:"settling,omitempty"` // still asking Tailscale for its certificate
 }
 
 func serveInfoPath() string { return filepath.Join(stateDir(), "serve.json") }
@@ -203,16 +204,6 @@ func serve(port int, demo bool) error {
 	}
 	s.refresh()
 
-	// HTTPS on the Tailscale side, when the tailnet hands out certificates.
-	var tlsConf *tls.Config
-	tlsHost := ""
-	if c, err := loadTailscaleCert(); err == nil {
-		tlsConf, tlsHost = c.config(), c.domain
-		fmt.Println("HTTPS: on, as", c.domain)
-	} else {
-		fmt.Println("HTTPS: off (" + err.Error() + "); the phone talks plain HTTP inside Tailscale")
-	}
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/pair", s.handlePair)
 	mux.HandleFunc("GET /v1/me", s.auth(s.handleMe))
@@ -237,7 +228,6 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("POST /v1/push", s.auth(s.handlePushRegister))
 	mux.HandleFunc("POST /v1/live", s.auth(s.handleLive))
 	mux.HandleFunc("DELETE /v1/devices/self", s.auth(s.handleUnpair))
-	handler := guard(mux, tlsHost)
 
 	if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 		return err
@@ -248,14 +238,17 @@ func serve(port int, demo bool) error {
 	} else {
 		fmt.Println("Local token: off (" + err.Error() + ")")
 	}
-	info, _ := json.Marshal(serveInfo{PID: os.Getpid(), Port: port, Started: time.Now(), TLSHost: tlsHost})
-	writeAtomic(serveInfoPath(), info)
+	started := time.Now()
+	saveInfo := func(tlsHost string, settling bool) {
+		info, _ := json.Marshal(serveInfo{PID: os.Getpid(), Port: port, Started: started, TLSHost: tlsHost, Settling: settling})
+		writeAtomic(serveInfoPath(), info)
+	}
 	defer os.Remove(serveInfoPath())
 
 	// Listen on localhost, and on each Tailscale address as it comes and goes.
 	listening := map[string]net.Listener{}
 	var lmu sync.Mutex
-	listen := func(ip string, secure bool) {
+	listen := func(ip string, handler http.Handler, tlsConf *tls.Config) {
 		addr := net.JoinHostPort(ip, strconv.Itoa(port))
 		lmu.Lock()
 		defer lmu.Unlock()
@@ -268,11 +261,11 @@ func serve(port int, demo bool) error {
 			fmt.Println("Can't listen on", addr+":", err)
 			return
 		}
-		if secure {
+		if tlsConf != nil {
 			ln = tls.NewListener(ln, tlsConf)
 		}
 		listening[addr] = ln
-		if secure {
+		if tlsConf != nil {
 			fmt.Println("Listening on", addr, "(HTTPS)")
 		} else {
 			fmt.Println("Listening on", addr)
@@ -285,17 +278,36 @@ func serve(port int, demo bool) error {
 			lmu.Unlock()
 		}()
 	}
-	listen("127.0.0.1", false)
-	for _, ip := range tailscaleIPs() {
-		listen(ip, tlsConf != nil)
-	}
-	if len(tailscaleIPs()) == 0 {
-		fmt.Println("No Tailscale address yet: only this Mac can connect until Tailscale is up.")
-	}
+	listen("127.0.0.1", guard(mux, ""), nil)
+	saveInfo("", true)
+
+	// Tailscale comes after, on its own: a machine's first certificate can
+	// take a minute, and apps here shouldn't wait for it.
+	go func() {
+		// HTTPS on the Tailscale side, when the tailnet hands out certificates.
+		var tlsConf *tls.Config
+		tlsHost := ""
+		if c, err := loadTailscaleCert(); err == nil {
+			tlsConf, tlsHost = c.config(), c.domain
+			fmt.Println("HTTPS: on, as", c.domain)
+		} else {
+			fmt.Println("HTTPS: off (" + err.Error() + "); the phone talks plain HTTP inside Tailscale")
+		}
+		saveInfo(tlsHost, false)
+		if len(tailscaleIPs()) == 0 {
+			fmt.Println("No Tailscale address yet: only this machine can connect until Tailscale is up.")
+		}
+		handler := guard(mux, tlsHost)
+		for {
+			for _, ip := range tailscaleIPs() {
+				listen(ip, handler, tlsConf)
+			}
+			time.Sleep(30 * time.Second)
+		}
+	}()
 
 	go func() {
 		tick := time.NewTicker(400 * time.Millisecond)
-		recheck := time.NewTicker(30 * time.Second)
 		live := time.NewTicker(3 * time.Second)
 		for {
 			select {
@@ -303,10 +315,6 @@ func serve(port int, demo bool) error {
 				s.refresh()
 			case <-live.C:
 				go s.liveTick()
-			case <-recheck.C:
-				for _, ip := range tailscaleIPs() {
-					listen(ip, tlsConf != nil)
-				}
 			}
 		}
 	}()
@@ -615,6 +623,11 @@ const (
 	maxLineLen  = 2000 // of one line of a diff
 	maxTextLen  = 2000
 	agentMaxAge = 24 * time.Hour
+
+	// An app on this machine can ask for a conversation as it was written
+	// (?whole=1); a phone gets the end of it, shortened.
+	wholeTurns   = 1000
+	wholeTextLen = 200_000
 
 	// A command goes to the phone whole up to this size.
 	cmdMaxLen   = 16000
@@ -1009,7 +1022,7 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, d device) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"host": s.host, "device_id": d.ID, "device_name": d.Name, "paired": d.Created,
-		"push_ready": s.pusher != nil, "push_registered": d.APNsToken != "", "can_type": d.CanType,
+		"push_ready": s.pusher != nil, "push_registered": d.APNsToken != "", "can_type": mayType(d),
 	})
 }
 
@@ -1086,6 +1099,7 @@ func (s *server) handleAgent(w http.ResponseWriter, r *http.Request, d device) {
 	}
 	s.mu.Unlock()
 	turns := []apiTurn{}
+	first := 0 // where turns starts in the conversation
 	if found.Transcript != "" {
 		log := &chatLog{path: found.Transcript, cwd: found.Cwd, byID: map[string]int{}}
 		log.read()
@@ -1101,15 +1115,20 @@ func (s *server) handleAgent(w http.ResponseWriter, r *http.Request, d device) {
 			c.Tools = tools // the whole session, not just the latest turn
 			card = &c
 		}
-		if len(items) > 40 {
-			items = items[len(items)-40:]
+		keep, textLen := 40, maxTextLen
+		if d.ID == localDeviceID && r.URL.Query().Get("whole") == "1" {
+			keep, textLen = wholeTurns, wholeTextLen
+		}
+		if len(items) > keep {
+			first = len(items) - keep
+			items = items[first:]
 		}
 		for _, it := range items {
 			switch it.kind {
 			case itUser:
-				turns = append(turns, apiTurn{Kind: "you", Text: clip(userText(it.text), maxTextLen)})
+				turns = append(turns, apiTurn{Kind: "you", Text: clip(userText(it.text), textLen)})
 			case itText:
-				turns = append(turns, apiTurn{Kind: "claude", Text: clip(it.text, maxTextLen)})
+				turns = append(turns, apiTurn{Kind: "claude", Text: clip(it.text, textLen)})
 			case itTool:
 				turns = append(turns, apiTurn{Kind: "tool", Tool: it.tool,
 					Text: clip(describeTool(it.tool, it.input, log.cwd), 200), Err: it.isErr || it.denied})
@@ -1118,7 +1137,7 @@ func (s *server) handleAgent(w http.ResponseWriter, r *http.Request, d device) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agent": card, "turns": turns})
+	writeJSON(w, http.StatusOK, map[string]any{"agent": card, "turns": turns, "first": first})
 }
 
 func (s *server) handleAnswer(w http.ResponseWriter, r *http.Request, d device) {

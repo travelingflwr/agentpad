@@ -308,7 +308,10 @@ func runDemo() {
 // scans to use it: nod://pair?h=HOST&p=PORT&c=CODE&n=NAME&s=1.
 func pairingLink(port int, local bool) (string, time.Time, error) {
 	ip, secure := "127.0.0.1", false
-	if si, ok := runningServeInfo(); ok && !local && si.TLSHost != "" {
+	// Until the bridge knows whether it speaks HTTPS, a link could say wrong.
+	if si, ok := runningServeInfo(); ok && !local && si.Settling && serveRunning() {
+		return "", time.Time{}, fmt.Errorf("the bridge is still getting its Tailscale certificate: try again in a minute")
+	} else if ok && !local && si.TLSHost != "" {
 		ip, secure = si.TLSHost, true
 	} else if !local {
 		ips := tailscaleIPs()

@@ -6,7 +6,9 @@ package main
 // Any paired device can send one of the turn card's suggestions, by number,
 // while the agent is idle on that card's turn. Only a device trusted on the
 // Mac (agentpad serve trust) can send text of its own; a working agent
-// takes it as Claude Code takes typing, after the current step. Nothing
+// takes it as Claude Code takes typing, after the current step. An app on
+// this machine can too: whatever can read the local token could already run
+// `rex send`. That's for messages only; it can't start an agent. Nothing
 // starting with "!" goes from a phone: that runs a shell command without
 // Claude Code asking anyone. The log says who sent what kind of message
 // where, and how long it was, never the words.
@@ -25,6 +27,8 @@ type sendBody struct {
 	Turn       string `json:"turn,omitempty"` // the card's turn the suggestion is from
 	Text       string `json:"text,omitempty"`
 }
+
+func mayType(d device) bool { return d.CanType || d.ID == localDeviceID }
 
 func (s *server) handleSend(w http.ResponseWriter, r *http.Request, d device) {
 	id := r.PathValue("session")
@@ -73,7 +77,7 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request, d device) {
 		text = suggestionText(c.Suggestions[i])
 	} else {
 		entry["kind"] = "text"
-		if !d.CanType {
+		if !mayType(d) {
 			reply(http.StatusForbidden, "not trusted",
 				"This device can send suggestions only. To let it type, run on your Mac: agentpad serve trust "+d.ID)
 			return

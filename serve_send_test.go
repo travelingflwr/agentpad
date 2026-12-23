@@ -67,3 +67,30 @@ func TestBridgeTextWaitsForQuestions(t *testing.T) {
 		t.Errorf("text went into a question: %d", code)
 	}
 }
+
+// An app on this machine can write to an agent, but not start one.
+func TestLocalAppCanTypeButNotStartAgents(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var typed string
+	old := typeIntoPane
+	typeIntoPane = func(session, block, text string) error { typed = block + ": " + text; return nil }
+	t.Cleanup(func() { typeIntoPane = old })
+	if _, err := updateAgent("s1", func(a *Agent) {
+		a.State, a.RexSession, a.RexBlock, a.Updated = stIdle, "s", "b", time.Now()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	local := device{ID: localDeviceID, Name: "This Mac"}
+	if code, body := postSend(t, "s1", `{"text":"hi"}`, local); code != 200 || typed != "b: hi" {
+		t.Errorf("message: %d %v, typed %q", code, body, typed)
+	}
+	if code, _ := postSend(t, "s1", `{"text":"!ls"}`, local); code != 400 {
+		t.Errorf("shell command: %d", code)
+	}
+	if code, _ := postSend(t, "s1", `{"text":"hi"}`, device{ID: "phone"}); code != 403 {
+		t.Errorf("untrusted phone: %d", code)
+	}
+	if w := postNewAgent(&server{}, local, map[string]string{"cwd": t.TempDir(), "text": "go"}); w.Code != 403 {
+		t.Errorf("starting an agent: %d", w.Code)
+	}
+}
