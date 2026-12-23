@@ -14,7 +14,8 @@ func TestFindRexWithBarePath(t *testing.T) {
 	os.MkdirAll(bin, 0o755)
 	os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\n"), 0o755)
 	t.Setenv("HOME", home)
-	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	// Not the real /usr/bin: a Linux package puts rex there.
+	t.Setenv("PATH", t.TempDir())
 	findRex()
 	got, err := exec.LookPath("rex")
 	if err != nil || got != filepath.Join(bin, "rex") {
