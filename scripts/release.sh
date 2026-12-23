@@ -27,6 +27,7 @@ fi
 work=
 finish() {
   code=$?
+  cd "$root"
   [ -z "$work" ] || rm -rf "$work"
   ! command -v plume >/dev/null 2>&1 || plume end "$code" || :
   exit "$code"
