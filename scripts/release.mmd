@@ -1,0 +1,11 @@
+graph TD
+  clean[Clean repo] --> test[Vet and test]
+  test --> engine[Engine]
+  engine --> darwin_arm64[Mac ARM]
+  engine --> darwin_amd64[Mac Intel]
+  engine --> linux_arm64[Linux ARM]
+  engine --> linux_amd64[Linux Intel]
+  darwin_arm64 & darwin_amd64 & linux_arm64 & linux_amd64 --> sums[Checksums]
+  sums --> tag[Tag it]
+  tag --> github[GitHub release]
+  github --> brew[Homebrew]
