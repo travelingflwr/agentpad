@@ -34,7 +34,7 @@ func stopEngine(session, block string, gently bool) {
 	}
 	if gently && blockAlive(session, block) {
 		sendKey(session, block, "escape")
-		exec.Command("rex", "send", "-s", session, "-b", block, "--submit", "--", "/exit").Run()
+		submitText(session, block, "/exit")
 		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && blockAlive(session, block); {
 			time.Sleep(150 * time.Millisecond)
 		}

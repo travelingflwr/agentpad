@@ -301,7 +301,26 @@ func sendPrompt(session, block, text string) error {
 		sendKey(session, block, "enter")
 		return nil
 	}
-	if out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", rest).CombinedOutput(); err != nil {
+	return submitText(session, block, rest)
+}
+
+// submitText types text into a pane and presses Enter. A Rex older than 1.1
+// has no send --submit, so there the text goes in as a paste, which keeps
+// its line breaks from sending it early, and Enter follows.
+func submitText(session, block, text string) error {
+	out, err := exec.Command("rex", "send", "--submit", "-s", session, "-b", block, "--", text).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if !strings.Contains(string(out), "unknown flag: --submit") {
+		return rexFailed(err, out)
+	}
+	paste := "\x1b[200~" + noControl(text) + "\x1b[201~"
+	if out, err := exec.Command("rex", "send", "-s", session, "-b", block, "--", paste).CombinedOutput(); err != nil {
+		return rexFailed(err, out)
+	}
+	time.Sleep(150 * time.Millisecond) // an Enter on a paste's heels can be read as part of it
+	if out, err := exec.Command("rex", "send-key", "-s", session, "-b", block, "enter").CombinedOutput(); err != nil {
 		return rexFailed(err, out)
 	}
 	return nil
