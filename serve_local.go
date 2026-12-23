@@ -13,10 +13,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 const localDeviceID = "local"
+
+func localDeviceName() string {
+	if runtime.GOOS == "darwin" {
+		return "This Mac"
+	}
+	return "Gadwall on this computer"
+}
 
 func localTokenPath() string { return filepath.Join(stateDir(), "local-token") }
 

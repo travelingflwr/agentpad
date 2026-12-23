@@ -40,22 +40,20 @@ type serveInfo struct {
 	Started  time.Time `json:"started"`
 	TLSHost  string    `json:"tls_host,omitempty"` // the Tailscale name served over HTTPS
 	Settling bool      `json:"settling,omitempty"` // still asking Tailscale for its certificate
+	Apps     int       `json:"apps,omitempty"`     // apps on this machine that can answer requests (serve_apps.go)
+	Looking  bool      `json:"looking,omitempty"`  // one of them has the focus
 }
 
 func serveInfoPath() string { return filepath.Join(stateDir(), "serve.json") }
 
-// serveActive reports whether a bridge is running with a device paired, so
-// a request is worth sending to a phone.
+// serveActive reports whether a bridge is running with someone to answer: a
+// paired device, or an app on this machine.
 func serveActive() bool {
-	data, err := os.ReadFile(serveInfoPath())
-	if err != nil {
+	si, ok := runningServeInfo()
+	if !ok || syscall.Kill(si.PID, 0) != nil {
 		return false
 	}
-	var si serveInfo
-	if json.Unmarshal(data, &si) != nil || si.PID <= 0 || syscall.Kill(si.PID, 0) != nil {
-		return false
-	}
-	return len(loadDevices()) > 0
+	return si.Apps > 0 || len(loadDevices()) > 0
 }
 
 const serveUsage = `agentpad serve: the bridge for the Gadwall iPhone app
@@ -179,6 +177,9 @@ type server struct {
 	live *liveTracker // serve_live.go
 
 	owned ownedSet // serve_owned.go
+
+	infoMu sync.Mutex
+	info   serveInfo // as serve.json has it, once PID is set
 }
 
 func serve(port int, demo bool) error {
@@ -221,6 +222,7 @@ func serve(port int, demo bool) error {
 	mux.HandleFunc("DELETE /v1/devices/{id}", s.local(s.handleRevoke))
 	mux.HandleFunc("POST /v1/pairing", s.local(s.handlePairing))
 	mux.HandleFunc("GET /v1/status", s.local(s.handleStatus))
+	mux.HandleFunc("PUT /v1/looking", s.local(s.handleLooking))
 	mux.HandleFunc("POST /v1/agents/{session}/interrupt", s.auth(s.handleInterrupt))
 	mux.HandleFunc("POST /v1/agents", s.auth(s.handleNewAgent))
 	mux.HandleFunc("POST /v1/notices/{id}/dismiss", s.auth(s.handleDismiss))
@@ -237,11 +239,6 @@ func serve(port int, demo bool) error {
 		defer os.Remove(localTokenPath())
 	} else {
 		fmt.Println("Local token: off (" + err.Error() + ")")
-	}
-	started := time.Now()
-	saveInfo := func(tlsHost string, settling bool) {
-		info, _ := json.Marshal(serveInfo{PID: os.Getpid(), Port: port, Started: started, TLSHost: tlsHost, Settling: settling})
-		writeAtomic(serveInfoPath(), info)
 	}
 	defer os.Remove(serveInfoPath())
 
@@ -279,7 +276,9 @@ func serve(port int, demo bool) error {
 		}()
 	}
 	listen("127.0.0.1", guard(mux, ""), nil)
-	saveInfo("", true)
+	s.saveInfo(func(si *serveInfo) {
+		si.PID, si.Port, si.Started, si.Settling = os.Getpid(), port, time.Now(), true
+	})
 
 	// Tailscale comes after, on its own: a machine's first certificate can
 	// take a minute, and apps here shouldn't wait for it.
@@ -293,7 +292,7 @@ func serve(port int, demo bool) error {
 		} else {
 			fmt.Println("HTTPS: off (" + err.Error() + "); the phone talks plain HTTP inside Tailscale")
 		}
-		saveInfo(tlsHost, false)
+		s.saveInfo(func(si *serveInfo) { si.TLSHost, si.Settling = tlsHost, false })
 		if len(tailscaleIPs()) == 0 {
 			fmt.Println("No Tailscale address yet: only this machine can connect until Tailscale is up.")
 		}
@@ -488,7 +487,7 @@ func (s *server) auth(h authed) http.HandlerFunc {
 		}
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if ok && localCaller(r, tok, s.localHash) {
-			h(w, r, device{ID: localDeviceID, Name: "This Mac"})
+			h(w, r, device{ID: localDeviceID, Name: localDeviceName()})
 			return
 		}
 		d, found := deviceFor(strings.TrimSpace(tok))
@@ -1052,6 +1051,10 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request, d device) 
 		delete(s.subs, ch)
 		s.mu.Unlock()
 	}()
+	if d.ID == localDeviceID && r.URL.Query().Get("answers") == "1" {
+		s.appCame()
+		defer s.appLeft()
+	}
 	fmt.Fprintf(w, "event: state\ndata: %s\n\n", first)
 	fl.Flush()
 	ping := time.NewTicker(15 * time.Second)

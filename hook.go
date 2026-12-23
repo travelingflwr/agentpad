@@ -205,7 +205,7 @@ func floatSheet(in hookInput, label string) (approvalResult, bool) {
 	if err != nil {
 		logf("float %s: %v", label, err)
 		if label == "Approve" && serveActive() {
-			return awaitResult(req, resPath) // the phone can still answer
+			return awaitResult(req, resPath, nil) // the phone can still answer
 		}
 		return approvalResult{}, false
 	}
@@ -245,8 +245,11 @@ func chatSurface(session string) (surface, bool) {
 // prompt stays up in the terminal; whichever you answer first wins.
 // Questions don't: Claude Code shows its own question only once the hook
 // returns, so holding the hook would hide the question from the terminal.
+// The exception is while you're looking at an app that can answer it; look
+// away for a few seconds and the terminal gets the question back.
 func remoteOnly(in hookInput, label string) (approvalResult, bool) {
-	if label != "Approve" || !serveActive() {
+	question := label == "Question"
+	if question && !appLooking() || !serveActive() {
 		return approvalResult{}, false
 	}
 	req := approvalRequest{
@@ -266,12 +269,30 @@ func remoteOnly(in hookInput, label string) (approvalResult, bool) {
 	}
 	defer os.Remove(reqPath)
 	defer os.Remove(resPath)
-	return awaitResult(req, resPath)
+	if question {
+		return awaitResult(req, resPath, lookedAway())
+	}
+	return awaitResult(req, resPath, nil)
+}
+
+// awayFor is how long you can look away from a question before the terminal
+// asks it instead.
+var awayFor = 5 * time.Second
+
+func lookedAway() func() bool {
+	last := time.Now()
+	return func() bool {
+		if appLooking() {
+			last = time.Now()
+		}
+		return time.Since(last) > awayFor
+	}
 }
 
 // awaitResult waits for an answer to req from anywhere but a sheet: until
-// the result appears, the prompt is answered in the terminal, or time's up.
-func awaitResult(req approvalRequest, resPath string) (approvalResult, bool) {
+// the result appears, the prompt is answered in the terminal, giveUp (when
+// there is one) says so, or time's up.
+func awaitResult(req approvalRequest, resPath string, giveUp func() bool) (approvalResult, bool) {
 	watch := newTranscriptWatch(req.Transcript, req.Tool, req.Input)
 	watch.answered() // read the history
 	for time.Now().Before(req.Deadline) {
@@ -282,7 +303,7 @@ func awaitResult(req approvalRequest, resPath string) (approvalResult, bool) {
 				return res, true
 			}
 		}
-		if watch.answered() {
+		if watch.answered() || giveUp != nil && giveUp() {
 			return approvalResult{}, false
 		}
 	}
