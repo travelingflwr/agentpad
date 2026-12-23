@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"rsc.io/qr"
 )
 
 func TestStoryReadsIncrementally(t *testing.T) {
@@ -59,3 +61,29 @@ func TestFactsFromStatusLine(t *testing.T) {
 }
 
 func testTime(s int) time.Time { return time.Unix(1_800_000_000+int64(s), 0) }
+
+func TestStoryTitle(t *testing.T) {
+	var s story
+	s.consume([]byte(`{"type":"ai-title","aiTitle":"First"}`))
+	s.consume([]byte(`{"type":"ai-title","aiTitle":"Better"}`))
+	if s.Title != "Better" {
+		t.Errorf("title %q", s.Title)
+	}
+	s.consume([]byte(`{"type":"custom-title","customTitle":"Mine"}`))
+	s.consume([]byte(`{"type":"ai-title","aiTitle":"Later"}`))
+	if s.Title != "Mine" {
+		t.Errorf("your own name was lost: %q", s.Title)
+	}
+}
+
+func TestQRRows(t *testing.T) {
+	c, err := qr.Encode("nod://pair?c=1", qr.M)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := qrRows(c)
+	// Every code starts with a 7-module finder pattern in its corner.
+	if len(rows) != c.Size || len(rows[0]) != c.Size || rows[0][:8] != "11111110" || rows[1][:8] != "10000010" {
+		t.Errorf("%d rows, first %s", len(rows), rows[0])
+	}
+}

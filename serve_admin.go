@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"rsc.io/qr"
 )
 
 // local wraps a handler so only the local token reaches it.
@@ -98,6 +100,23 @@ func (s *server) handleRevoke(w http.ResponseWriter, r *http.Request, d device) 
 	writeJSON(w, http.StatusOK, map[string]any{"devices": deviceList()})
 }
 
+// qrRows is a code as text, a row to a string and 1 for black, so an app can
+// draw it without a library of its own.
+func qrRows(c *qr.Code) []string {
+	rows := make([]string, c.Size)
+	for y := range rows {
+		row := make([]byte, c.Size)
+		for x := range row {
+			row[x] = '0'
+			if c.Black(x, y) {
+				row[x] = '1'
+			}
+		}
+		rows[y] = string(row)
+	}
+	return rows
+}
+
 // POST /v1/pairing: a single-use pairing link, for the app to show as a QR
 // code.
 func (s *server) handlePairing(w http.ResponseWriter, r *http.Request, d device) {
@@ -106,7 +125,11 @@ func (s *server) handlePairing(w http.ResponseWriter, r *http.Request, d device)
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"link": link, "expires": expires})
+	out := map[string]any{"link": link, "expires": expires}
+	if c, err := qr.Encode(link, qr.M); err == nil {
+		out["qr"] = qrRows(c)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // GET /v1/status: the bridge, as Settings shows it.

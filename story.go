@@ -41,6 +41,8 @@ type story struct {
 	PR      *apiPR
 	Files   []string // most recent first
 	Branch  string
+	Title   string // what Claude Code calls the conversation, or you did with /rename
+	named   bool   // you named it, so Claude Code's own titles don't count
 	Mode    string
 }
 
@@ -136,6 +138,8 @@ func (s *story) consume(line []byte) {
 		PRURL       string    `json:"prUrl"`
 		PRRepo      string    `json:"prRepository"`
 		Mode        string    `json:"permissionMode"`
+		AITitle     string    `json:"aiTitle"`
+		CustomTitle string    `json:"customTitle"`
 		Timestamp   time.Time `json:"timestamp"`
 		Attachment  *struct {
 			Type     string `json:"type"`
@@ -159,6 +163,14 @@ func (s *story) consume(line []byte) {
 	case "pr-link":
 		if e.PRNumber > 0 && e.PRURL != "" {
 			s.PR = &apiPR{Number: e.PRNumber, URL: e.PRURL, Repo: e.PRRepo}
+		}
+	case "ai-title":
+		if e.AITitle != "" && !s.named {
+			s.Title = e.AITitle
+		}
+	case "custom-title":
+		if e.CustomTitle != "" {
+			s.Title, s.named = e.CustomTitle, true
 		}
 	case "permission-mode":
 		s.Mode = e.Mode

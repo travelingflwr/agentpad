@@ -546,7 +546,8 @@ type apiAgent struct {
 	PR     *apiPR     `json:"pr,omitempty"`
 	Files  []string   `json:"files,omitempty"` // recently edited, newest first
 	Branch string     `json:"branch,omitempty"`
-	Mode   string     `json:"mode,omitempty"` // permission mode
+	Title  string     `json:"title,omitempty"` // the conversation's name
+	Mode   string     `json:"mode,omitempty"`  // permission mode
 	Model  string     `json:"model,omitempty"`
 	Effort string     `json:"effort,omitempty"`
 	Cost   *apiCost   `json:"cost,omitempty"`
@@ -863,6 +864,7 @@ func addStory(aa *apiAgent, a Agent) {
 	aa.PR = st.PR
 	aa.Files = st.Files
 	aa.Branch = st.Branch
+	aa.Title = clip(plainText(st.Title), 200)
 	aa.Mode = st.Mode
 	if f, ok := factsOf(a.SessionID); ok {
 		c := f.Cost
