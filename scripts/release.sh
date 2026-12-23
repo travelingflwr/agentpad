@@ -15,14 +15,38 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dist="$root/dist/$version"
 
 cd "$root"
+
+# With plume installed, a chart in Rex follows along (release.mmd). Without it,
+# or if it has trouble, these do nothing and the release goes on.
+if command -v plume >/dev/null 2>&1; then
+  eval "$(plume start --no-trap "agentpad $version" scripts/release.mmd || :)"
+  step() { plume step "$@" || :; }
+else
+  step() { :; }
+fi
+work=
+finish() {
+  code=$?
+  [ -z "$work" ] || rm -rf "$work"
+  ! command -v plume >/dev/null 2>&1 || plume end "$code" || :
+  exit "$code"
+}
+trap finish EXIT
+
+step clean working
 if [ -n "$(git status --porcelain)" ]; then
   echo "commit your changes first" >&2
   exit 1
 fi
+step clean done
+step test working
 go vet ./...
 go test ./...
+step test done
 # agentpad-engine, the Agent SDK helper owned agents run on (engine/).
+step engine working
 (cd engine && bun install --frozen-lockfile && bunx tsc)
+step engine done
 
 rm -rf "$dist"
 mkdir -p "$dist"
@@ -30,6 +54,7 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   os=${target%/*}
   arch=${target#*/}
   name="agentpad_${plain}_${os}_${arch}"
+  step "${os}_$arch" working
   stage="$dist/$name"
   mkdir -p "$stage"
   GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
@@ -39,19 +64,27 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   cp LICENSE README.md "$stage/"
   tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
   rm -rf "$stage"
+  step "${os}_$arch" done
   echo "built $name.tar.gz"
 done
+step sums working
 (cd "$dist" && shasum -a 256 ./*.tar.gz | sed 's| \./| |' > checksums.txt)
+step sums done
 
+step tag working
 git tag -a "$version" -m "agentpad $version"
 git push origin "$version"
+step tag done
+step github working
 if [ -n "$notes" ]; then
   gh release create "$version" "$dist"/*.tar.gz "$dist/checksums.txt" --repo "$repo" --title "agentpad $version" --notes-file "$notes"
 else
   gh release create "$version" "$dist"/*.tar.gz "$dist/checksums.txt" --repo "$repo" --title "agentpad $version" --generate-notes
 fi
+step github done
 
 # The Homebrew formula.
+step brew working
 sum() { grep "agentpad_${plain}_$1.tar.gz" "$dist/checksums.txt" | cut -d' ' -f1; }
 url="https://github.com/$repo/releases/download/$version"
 formula=$(cat <<EOF
@@ -103,7 +136,6 @@ end
 EOF
 )
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 gh repo clone "$tap" "$work/tap" -- --quiet
 mkdir -p "$work/tap/Formula"
 printf '%s\n' "$formula" > "$work/tap/Formula/agentpad.rb"
@@ -111,4 +143,5 @@ cd "$work/tap"
 git add Formula/agentpad.rb
 git commit -qm "agentpad $version"
 git push -q
+step brew done
 echo "released $version: https://github.com/$repo/releases/tag/$version"
