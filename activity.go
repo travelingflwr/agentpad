@@ -15,6 +15,7 @@ import (
 	"image/draw"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -394,32 +395,32 @@ func (p avPaint) outline(x0, y0, x1, y1, rad float64, col color.RGBA) {
 	if p.img == nil {
 		return
 	}
-	pb := p.r.path(p.img)
-	pb.poly(roundRect(x0, y0, x1, y1, rad))
-	pb.poly(reversed(roundRect(x0+1, y0+1, x1-1, y1-1, rad-1)))
-	pb.fill(col)
+	p.r.outline(p.img, x0, y0, x1, y1, rad, col)
+}
+
+func (p avPaint) mark(l stateLook, cx, cy, rad float64) {
+	if p.img != nil {
+		p.r.mark(p.img, l, cx, cy, rad, p.r.stateColor(l))
+	}
 }
 
 // colours the view uses, all from the pane's theme.
 type avColors struct {
-	card, cardLine, well, track, needs, needsFill, needsInk, needsLine, work, good, warn color.RGBA
+	card, cardLine, well, track, bar, needs, needsInk, needsLine, warn color.RGBA
 }
 
 func (v *activityView) colors(r *renderer) avColors {
-	amber := r.amber()
-	ink := r.themed(rgb(255, 255, 255), rgb(26, 20, 6))
+	needs := r.stateColor(lookBlocked)
 	return avColors{
 		card:      r.tinted(r.pal.text, 0.05),
 		cardLine:  r.tinted(r.pal.text, 0.10),
 		well:      r.tinted(r.pal.text, 0.06),
 		track:     r.tinted(r.pal.text, 0.12),
-		needs:     amber,
-		needsFill: r.themed(rgb(161, 98, 0), amber),
-		needsInk:  ink,
-		needsLine: r.tinted(amber, 0.45),
-		work:      r.pal.accent,
-		good:      r.green(),
-		warn:      r.themed(rgb(196, 90, 20), rgb(242, 145, 90)),
+		bar:       r.tinted(r.pal.text, 0.45), // a level isn't a state, so it has no color
+		needs:     needs,
+		needsInk:  r.inkOn(needs),
+		needsLine: r.tinted(needs, 0.6),
+		warn:      needs, // Plumage's warning
 	}
 }
 
@@ -477,10 +478,10 @@ func (v *activityView) drawHeader(p avPaint, c avColors, nNeeds, nWorking, nDone
 		n     int
 		col   color.RGBA
 	}{
-		{"All", 0, c.work},
-		{"Needs you", nNeeds, c.needsFill},
-		{"Working", nWorking, c.work},
-		{"Done", nDone, c.work},
+		{"All", 0, r.tinted(r.pal.text, 0.16)},
+		{"Needs you", nNeeds, r.stateColor(lookBlocked)},
+		{"Working", nWorking, r.stateColor(lookWorking)},
+		{"Done", nDone, r.stateColor(lookDone)},
 	}
 	tw := (x1 - x0 - 8) / float64(len(tabs))
 	for i, t := range tabs {
@@ -498,9 +499,9 @@ func (v *activityView) drawHeader(p avPaint, c avColors, nNeeds, nWorking, nDone
 		col := r.pal.gray
 		if sel {
 			p.box(bx0, ty0+4, bx1, ty1-4, 8, t.col)
-			col = c.needsInk
-			if t.col != c.needsFill {
-				col = rgb(255, 255, 255)
+			col = r.pal.text
+			if i > 0 {
+				col = r.inkOn(t.col)
 			}
 		} else if i == int(tabNeeds) && t.n > 0 {
 			col = c.needs
@@ -524,7 +525,7 @@ func (v *activityView) drawList(p avPaint, c avColors, needs, working, done []Ag
 	empty := true
 	if show(tabNeeds) && len(needs) > 0 {
 		empty = false
-		y = v.section(p, "NEEDS YOU", c.needs, x0, y)
+		y = v.section(p, "Needs you", lookBlocked, x0, y)
 		for _, a := range needs {
 			y = v.needsCard(p, c, a, x0, x1, y) + avGap
 		}
@@ -532,12 +533,12 @@ func (v *activityView) drawList(p avPaint, c avColors, needs, working, done []Ag
 	}
 	if show(tabWorking) && len(working) > 0 {
 		empty = false
-		y = v.section(p, "WORKING", c.work, x0, y)
+		y = v.section(p, "Working", lookWorking, x0, y)
 		y = v.rows(p, c, working, x0, x1, y, false) + 18
 	}
 	if show(tabDone) && len(done) > 0 {
 		empty = false
-		y = v.section(p, "DONE", c.good, x0, y)
+		y = v.section(p, "Done", lookDone, x0, y)
 		y = v.rows(p, c, done, x0, x1, y, true) + 18
 	}
 	if empty {
@@ -558,9 +559,9 @@ func (v *activityView) drawList(p avPaint, c avColors, needs, working, done []Ag
 	return y - start
 }
 
-func (v *activityView) section(p avPaint, label string, col color.RGBA, x0, y float64) float64 {
-	p.dot(x0+5, y+10, 4, col)
-	p.text(label, x0+16, y+14.5, 11.5, true, col, 0)
+func (v *activityView) section(p avPaint, label string, l stateLook, x0, y float64) float64 {
+	p.mark(l, x0+6, y+10, 4.6)
+	p.text(label, x0+18, y+14.5, 13, true, p.r.stateColor(l), 0)
 	return y + 26
 }
 
@@ -593,7 +594,7 @@ func (v *activityView) drawPlan(p avPaint, c avColors, x0, x1, y float64) float6
 			note += " · resets " + resetText(r.now, rw.w.ResetAt)
 		}
 		col := r.pal.gray
-		bar := c.work
+		bar := c.bar
 		if rw.w.Used >= 80 {
 			col, bar = c.warn, c.warn
 		}
@@ -618,7 +619,10 @@ func resetText(now, t time.Time) string {
 
 func (v *activityView) hostOf(a Agent) string {
 	if a.Host == "" || strings.EqualFold(strings.Split(a.Host, ".")[0], v.host) {
-		return "this Mac"
+		if runtime.GOOS == "darwin" {
+			return "this Mac"
+		}
+		return "this machine"
 	}
 	return a.Host
 }
@@ -647,10 +651,8 @@ func (v *activityView) needsCard(p avPaint, c avColors, a Agent, x0, x1, y float
 	ix0, ix1 := x0+avPad, x1-avPad
 	pend := v.pending[a.SessionID]
 
-	// The badge, the task and where it runs.
-	p.box(ix0, y+avPad, ix0+32, y+avPad+32, 9, r.tinted(c.needs, 0.18))
-	p.text("Cl", ix0+8, y+avPad+21, 12.5, true, c.needs, 0)
-	tx := ix0 + 44
+	// The task and where it runs.
+	tx := ix0
 	age := agoText(r.now, a.Updated)
 	if pend != nil {
 		age = agoText(r.now, pend.opened)
@@ -737,10 +739,10 @@ func (v *activityView) needsCard(p avPaint, c avColors, a Agent, x0, x1, y float
 		bw := unit * b.weight
 		ink := r.pal.text
 		if b.primary {
-			fill := c.needsFill
+			fill := c.needs
 			ink = c.needsInk
 			if !armed {
-				fill = r.tinted(c.needsFill, 0.45)
+				fill = r.tinted(c.needs, 0.45)
 			}
 			p.box(bx, cy, bx+bw, cy+avBtnH, 10, fill)
 		} else {
@@ -769,7 +771,7 @@ func (v *activityView) meter(p avPaint, c avColors, use contextUse, x0, x1, y fl
 	r := p.r
 	frac := use.frac()
 	note := fmt.Sprintf("%s / %s", kTokens(use.Tokens), kTokens(use.Window))
-	col, bar := r.pal.gray, c.good
+	col, bar := r.pal.gray, c.bar
 	if frac >= 0.85 {
 		note = fmt.Sprintf("%.0f%% · compacts soon", frac*100)
 		col, bar = c.warn, c.warn
@@ -821,13 +823,14 @@ func (v *activityView) rows(p avPaint, c avColors, agents []Agent, x0, x1, y flo
 		tx := ix0
 		if finished {
 			if p.on() {
-				r.check(p.img, ix0+7, ry+rowH/2, 12, c.good)
+				l := lookOf(a)
+				p.mark(l, ix0+7, ry+rowH/2, 4.6)
 			}
 			tx = ix0 + 24
-			age := "done " + agoText(r.now, a.Updated)
-			if strings.HasSuffix(age, "now") {
-				age = "just done"
-			} else if !strings.HasSuffix(age, "Jan 2") {
+			age := agoText(r.now, a.Updated)
+			if age == "now" {
+				age = "just now"
+			} else if r.now.Sub(a.Updated) < 24*time.Hour {
 				age += " ago"
 			}
 			p.text(taskTitle(a), tx, ry+22, 14.5, true, r.pal.text, ix1-tx)

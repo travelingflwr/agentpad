@@ -25,6 +25,8 @@ const (
 
 type palette struct {
 	bg, text, gray, faint, divider, accent, selBg color.RGBA
+	// The theme's own colors, for states (look.go) and diffs.
+	red, green, yellow, blue, magenta color.RGBA
 }
 
 var lightPalette = palette{
@@ -35,6 +37,11 @@ var lightPalette = palette{
 	divider: rgb(230, 232, 236),
 	accent:  rgb(49, 95, 189),
 	selBg:   rgb(232, 238, 249),
+	red:     rgb(207, 34, 46),
+	green:   rgb(38, 134, 56),
+	yellow:  rgb(154, 103, 0),
+	blue:    rgb(49, 95, 189),
+	magenta: rgb(163, 55, 142),
 }
 
 var darkPalette = palette{
@@ -45,6 +52,11 @@ var darkPalette = palette{
 	divider: rgb(58, 60, 64),
 	accent:  rgb(84, 136, 238),
 	selBg:   rgb(37, 49, 72),
+	red:     rgb(255, 110, 110),
+	green:   rgb(87, 199, 110),
+	yellow:  rgb(240, 180, 60),
+	blue:    rgb(84, 136, 238),
+	magenta: rgb(222, 130, 205),
 }
 
 func rgb(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }
@@ -148,9 +160,9 @@ func (r *renderer) paint(img *image.RGBA) {
 	}
 }
 
-// green and red for diffs, readable on the theme's background.
-func (r *renderer) green() color.RGBA { return r.themed(rgb(46, 160, 67), rgb(87, 199, 110)) }
-func (r *renderer) red() color.RGBA   { return r.themed(rgb(207, 34, 46), rgb(255, 110, 110)) }
+// green and red are the theme's, for diffs and outcomes.
+func (r *renderer) green() color.RGBA { return r.pal.green }
+func (r *renderer) red() color.RGBA   { return r.pal.red }
 func (r *renderer) amber() color.RGBA { return r.themed(rgb(191, 120, 0), rgb(240, 180, 60)) }
 
 func (r *renderer) themed(light, dark color.RGBA) color.RGBA {

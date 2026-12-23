@@ -121,11 +121,15 @@ func kittyDelete(w *bufio.Writer, id int) {
 type termColors struct {
 	fg, bg, blue          color.RGBA
 	hasFg, hasBg, hasBlue bool
+	ansi                  [8]color.RGBA // the theme's red, green, yellow and magenta, by number
+	hasAnsi               [8]bool
 }
 
-// queryColors asks for the foreground, background, and palette blue.
+// queryColors asks for the foreground, background, and the palette's
+// colors. Blue is last: replies come in order, so once it's here the others
+// are too, from any terminal that answers for them.
 func queryColors(w *bufio.Writer) {
-	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;4;?\x07")
+	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07\x1b]4;3;?\x07\x1b]4;5;?\x07\x1b]4;4;?\x07")
 }
 
 func (tc *termColors) apply(reply string) bool {
@@ -144,6 +148,9 @@ func (tc *termColors) apply(reply string) bool {
 		tc.bg, tc.hasBg = c, true
 	case "4;4":
 		tc.blue, tc.hasBlue = c, true
+	case "4;1", "4;2", "4;3", "4;5":
+		n := reply[2] - '0'
+		tc.ansi[n], tc.hasAnsi[n] = c, true
 	default:
 		return false
 	}
@@ -188,7 +195,18 @@ func (tc termColors) palette(theme string) palette {
 	if tc.hasBlue {
 		accent = tc.blue
 	}
-	return themedPalette(fg, tc.bg, accent)
+	p := themedPalette(fg, tc.bg, accent)
+	p.blue = accent
+	for n, c := range map[int]struct {
+		to       *color.RGBA
+		fallback color.RGBA
+	}{1: {&p.red, base.red}, 2: {&p.green, base.green}, 3: {&p.yellow, base.yellow}, 5: {&p.magenta, base.magenta}} {
+		*c.to = c.fallback
+		if tc.hasAnsi[n] {
+			*c.to = tc.ansi[n]
+		}
+	}
+	return p
 }
 
 // --- input --------------------------------------------------------------

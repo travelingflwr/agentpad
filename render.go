@@ -32,6 +32,7 @@ func runRender(args []string) error {
 	confirming := fs.Bool("confirm", false, "bash: draw a dangerous sheet's are-you-sure step; surface: the action's")
 	surfaceFile := fs.String("surface", "", "surface: the surface document to draw")
 	asleep := fs.Bool("asleep", false, "surface: draw buttons before they wake")
+	colors := fs.String("colors", "", "draw in a theme's colors, as hex: fg,bg,red,green,yellow,blue,magenta")
 	session := fs.String("session", "", "card: draw this session's saved card instead of the demo one")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -46,7 +47,13 @@ func runRender(args []string) error {
 	}
 	s := &screen{ws: winSize{rows: *rows, cols: *cols, xpix: *cols * 16, ypix: *rows * 34}, scale: 2,
 		theme: *theme, fonts: fonts, mono: mono}
-	s.pal = s.colors.palette(*theme)
+	if *colors != "" {
+		if err := s.colors.set(*colors); err != nil {
+			return err
+		}
+		s.theme = "terminal"
+	}
+	s.pal = s.colors.palette(s.theme)
 	r := s.renderer()
 	img := s.canvas(s.heightPt())
 	r.paint(img)
@@ -202,6 +209,8 @@ func demoAgents(now time.Time) []Agent {
 				{Kind: "done", Text: "Drafted issue 112 from your notes; all links check out."},
 				{Kind: "question", Text: "Choose: post it to the tracker or keep it as a draft."},
 			}, Suggestions: []CardSuggestion{{Text: "Post issue 112"}, {Text: "Keep it as a draft"}}, Done: 0.4}},
+		{SessionID: "5", Cwd: "/p/lab-notes", State: stIdle, Prompt: "Publish the notes site", Updated: now.Add(-25 * time.Minute),
+			Card: &Card{Points: []CardPoint{{Kind: "error", Text: "The build failed: two links on the index page are broken."}}}},
 		{SessionID: "4", Cwd: "/p/garden-club", State: stEnded, Prompt: "Dedupe the seed swap list", Updated: now.Add(-50 * time.Minute)},
 	}
 }

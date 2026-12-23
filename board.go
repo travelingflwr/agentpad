@@ -300,7 +300,7 @@ func markGone(agents []Agent) {
 
 func drawBoard(r *renderer, img *image.RGBA, agents []Agent, w float64, lay boardLayout, msg string) {
 	// Header: a title and a count of what needs you.
-	var waiting, working int
+	var waiting, working, trouble int
 	for _, a := range agents {
 		switch a.State {
 		case stWaiting:
@@ -308,28 +308,33 @@ func drawBoard(r *renderer, img *image.RGBA, agents []Agent, w float64, lay boar
 		case stWorking:
 			working++
 		}
+		if lookOf(a) == lookTrouble {
+			trouble++
+		}
 	}
 	hy := lay.header/2 + 6
 	r.text(img, "Agents", padX, hy, 16, true, r.pal.text, 0)
-	var parts []string
-	if waiting > 0 {
-		parts = append(parts, fmt.Sprintf("%d need%s you", waiting, map[bool]string{true: "s", false: ""}[waiting == 1]))
-	}
-	if working > 0 {
-		parts = append(parts, fmt.Sprintf("%d working", working))
-	}
-	summary := strings.Join(parts, " · ")
 	if msg != "" {
-		summary = msg
-	}
-	if summary != "" {
-		col := r.pal.gray
-		if waiting > 0 && msg == "" {
-			col = r.amber()
+		r.textRight(img, msg, w-padX, hy, 12, false, r.pal.gray)
+	} else {
+		// Right to left, so what needs you comes first.
+		x := w - padX
+		count := func(n int, l stateLook, words string) {
+			if n == 0 {
+				return
+			}
+			col := r.pal.gray
+			if l.loud() {
+				col = r.stateColor(l)
+			}
+			x -= r.textRight(img, fmt.Sprintf("%d %s", n, words), x, hy, 12, l.loud(), col) + 10
+			r.mark(img, l, x, hy-4, 4.2, r.stateColor(l))
+			x -= 16
 		}
-		r.textRight(img, summary, w-padX, hy, 12, waiting > 0 && msg == "", col)
+		count(working, lookWorking, "working")
+		count(trouble, lookTrouble, "in trouble")
+		count(waiting, lookBlocked, map[bool]string{true: "needs you", false: "need you"}[waiting == 1])
 	}
-	r.fillRect(img, padX, lay.header-0.5, w-padX, lay.header, r.pal.divider)
 
 	if len(agents) == 0 {
 		y := lay.header + 40
@@ -347,9 +352,6 @@ func drawBoard(r *renderer, img *image.RGBA, agents []Agent, w float64, lay boar
 			break
 		}
 		drawCard(r, img, a, y0, w, lay.pitch)
-		if i < len(agents)-1 {
-			r.fillRect(img, padX+22, y0+lay.pitch-0.5, w-padX, y0+lay.pitch, r.pal.divider)
-		}
 	}
 }
 
@@ -360,23 +362,23 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 	mid := y0 + pitch/2
 	l1, l2, l3 := mid-12, mid+5, mid+21
 
-	// The status mark.
+	// A thin round edge, in the state's color when it wants you.
+	look := lookOf(a)
+	edge := r.pal.divider
+	if look.loud() {
+		edge = r.stateColor(look)
+	}
+	r.outline(img, selInset, y0+3, w-selInset, y0+pitch-3, selRadius, edge)
+
 	cx, cy := x+6, l1-4.5
 	var line2 string
 	line2Col := r.pal.text
 	switch a.State {
 	case stWaiting:
-		r.fillCircle(img, cx, cy, 6, r.amber())
-		r.fillRect(img, cx-0.9, cy-3.4, cx+0.9, cy+0.8, rgb(255, 255, 255))
-		r.fillCircle(img, cx, cy+2.4, 0.95, rgb(255, 255, 255))
-		line2, line2Col = "Needs you: "+orDefault(a.Activity, "permission"), r.amber()
+		line2 = orDefault(a.Activity, "Needs you")
 	case stWorking:
-		r.fillCircle(img, cx, cy, 6, r.tinted(r.pal.accent, 0.25))
-		r.fillCircle(img, cx, cy, 3.2, r.pal.accent)
 		line2 = orDefault(a.Activity, "Working")
 	case stIdle:
-		r.fillCircle(img, cx, cy, 6, r.tinted(r.green(), 0.9))
-		r.check(img, cx, cy, 8, rgb(255, 255, 255))
 		line2 = "Done"
 		if a.Activity != "" {
 			line2 = a.Activity
@@ -390,7 +392,6 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 			line2, line2Col = p.Text, pointColor(r, p.Kind)
 		}
 	default:
-		r.fillCircle(img, cx, cy, 6, r.tinted(r.pal.text, 0.15))
 		line2, line2Col = "Ended", r.pal.faint
 	}
 
@@ -411,15 +412,28 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 		r.drawRaw(img, label, rx-lw, l1, 11.5, true, r.pal.gray)
 		ringX := rx - lw - 11
 		frac := (float64(plan.done) + 0.5*float64(plan.active)) / float64(plan.total)
-		r.ring(img, ringX, l1-4.5, 6.5, frac, r.pal.accent)
+		r.ring(img, ringX, l1-4.5, 6.5, frac, r.pal.gray)
 		aw += 10 + lw + 11 + 8
 	}
 	name := a.Project()
 	if a.Subagents > 0 && a.State == stWorking {
 		name += fmt.Sprintf(" · %d subagent%s", a.Subagents, plural(a.Subagents))
 	}
-	r.text(img, name, textX, l1, 14, true, r.pal.text, maxW-aw-10)
-	r.text(img, line2, textX, l2, 12.5, a.State == stWaiting, line2Col, maxW)
+	// The name is grey, since color is for states; a pill of color goes
+	// around it only when the agent wants you.
+	nameW := maxW - aw - 10
+	if look.loud() {
+		fill := r.stateColor(look)
+		ink := r.inkOn(fill)
+		name = r.fit(r.clean(name, true), 13.5, true, nameW-10)
+		r.fillRoundRect(img, x-5, l1-15.5, textX+r.width(name, 13.5, true)+9, l1+3.8, 9.6, fill)
+		r.mark(img, look, cx, l1-5.9, 4.6, ink)
+		r.drawRaw(img, name, textX, l1-1, 13.5, true, ink)
+	} else {
+		r.mark(img, look, cx, cy, 5, r.stateColor(look))
+		r.text(img, name, textX, l1, 14, false, r.pal.gray, nameW)
+	}
+	r.text(img, line2, textX, l2, 12.5, false, line2Col, maxW)
 	switch {
 	case a.Card != nil && len(a.Card.Suggestions) > 0:
 		drawSuggestions(r, img, a.Card.Suggestions, textX, l3, maxW)
@@ -431,13 +445,13 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 }
 
 // pointColor is how a card's point reads on the board: a failure in red,
-// what needs you in amber, the rest quiet.
+// what needs you in its state's color, the rest quiet.
 func pointColor(r *renderer, kind string) color.RGBA {
 	switch kind {
 	case "error":
-		return r.red()
+		return r.stateColor(lookTrouble)
 	case "question", "action":
-		return r.amber()
+		return r.stateColor(lookBlocked)
 	}
 	return r.pal.gray
 }
