@@ -12,7 +12,7 @@ protocol, at your display's pixel density, in your Rex theme's colors.
 
 <p align="center">
   <img src="docs/sheet-dark.png" width="460" alt="An approval sheet in a dark theme: Claude wants to edit plan.go, with a diff of three added lines, and Allow, Always allow and Deny buttons">
-  <img src="docs/board-dark.png" width="300" alt="The agent board: one agent needs you, one is editing render.go with a subagent, one is done, one has ended">
+  <img src="docs/board-dark.png" width="300" alt="The agent board: one agent needs you, one is editing render.go with a subagent, one is done and one is in trouble">
 </p>
 
 <sub>The pictures show made-up sessions (`agentpad render`).</sub>
