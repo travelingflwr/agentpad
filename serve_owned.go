@@ -554,7 +554,9 @@ var sendOwnedSuggestion = func(session string, i int, turn time.Time) error {
 	return nil
 }
 
-// stopAll ends every engine, when the bridge stops.
+// stopAll ends every engine, when the bridge stops, and waits for each pump
+// to record that its agent is idle. The wait is short, in case something the
+// engine started still holds its output open.
 func (o *ownedSet) stopAll() {
 	o.mu.Lock()
 	list := make([]*ownedAgent, 0, len(o.agents))
@@ -565,7 +567,14 @@ func (o *ownedSet) stopAll() {
 	var wg sync.WaitGroup
 	for _, a := range list {
 		wg.Add(1)
-		go func(a *ownedAgent) { defer wg.Done(); a.e.stop() }(a)
+		go func(a *ownedAgent) {
+			defer wg.Done()
+			a.e.stop()
+			select {
+			case <-a.done:
+			case <-time.After(2 * time.Second):
+			}
+		}(a)
 	}
 	wg.Wait()
 }
