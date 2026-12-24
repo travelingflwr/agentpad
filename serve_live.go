@@ -36,8 +36,18 @@ type liveState struct {
 const (
 	liveRows     = 6                // most agents an activity lists
 	liveIdleEnd  = 15 * time.Minute // all idle this long: the activity ends
-	liveStartGap = 2 * time.Minute  // between push-to-starts, while the activity's own token is on its way
+	liveStartGap = 2 * time.Minute  // between tries, when a push-to-start doesn't go through
+	liveMaxAge   = 8 * time.Hour    // iOS ends an activity by itself after this long
 )
+
+// mayStart reports whether the device can have no activity showing. A start
+// that went through counts as showing until the bridge ends it or iOS does:
+// its token can be late, or never come (the phone is off Tailscale, or Gadwall
+// was force-quit), and starting again then stacks a second one on the Lock
+// Screen.
+func (d device) mayStart(now time.Time) bool {
+	return d.LiveToken == "" && d.LiveStart != "" && now.Sub(d.LiveStarted) >= liveMaxAge
+}
 
 // liveStateOf names each agent by its Rex session's label when it has one,
 // since several agents in one folder would otherwise share a name.
@@ -123,7 +133,7 @@ func (s *server) liveTick() {
 				"timestamp": now.Unix(), "event": "end", "content-state": st,
 				"dismissal-date": now.Add(time.Minute).Unix(),
 			}, 5)
-			setLive(d.ID, func(x *device) { x.LiveToken = "" })
+			setLive(d.ID, func(x *device) { x.LiveToken, x.LiveStarted = "", time.Time{} })
 			delete(t.sent, d.ID)
 		case d.LiveToken != "" && t.sent[d.ID] != string(data):
 			prio := 5
@@ -137,7 +147,7 @@ func (s *server) liveTick() {
 			if s.liveSend(ap, d, d.LiveToken, payload, prio) {
 				t.sent[d.ID] = string(data)
 			}
-		case d.LiveToken == "" && d.LiveStart != "" && st.busy() && now.Sub(t.started[d.ID]) > liveStartGap:
+		case d.mayStart(now) && st.busy() && now.Sub(t.started[d.ID]) > liveStartGap:
 			t.started[d.ID] = now
 			if s.liveSend(ap, d, d.LiveStart, map[string]any{
 				"timestamp": now.Unix(), "event": "start", "content-state": st,
@@ -145,6 +155,7 @@ func (s *server) liveTick() {
 				"attributes":      map[string]string{"host": snap.Host},
 				"alert":           map[string]string{"title": "Agents at work", "body": "Following your agents on " + snap.Host},
 			}, 10) {
+				setLive(d.ID, func(x *device) { x.LiveStarted = now })
 				t.sent[d.ID] = string(data)
 			}
 		}
@@ -239,9 +250,11 @@ func (s *server) handleLive(w http.ResponseWriter, r *http.Request, d device) {
 		return
 	}
 	var old device
+	now := time.Now()
 	setLive(d.ID, func(x *device) {
 		old = *x
 		if in.Enabled != nil {
+			x.LiveStarted = time.Time{} // Gadwall ends its activities when turned off
 			x.LiveOn = *in.Enabled
 			if !x.LiveOn {
 				x.LiveStart, x.LiveToken = "", ""
@@ -252,6 +265,9 @@ func (s *server) handleLive(w http.ResponseWriter, r *http.Request, d device) {
 		}
 		if in.ActivityToken != "" {
 			x.LiveToken = in.ActivityToken
+			if now.Sub(x.LiveStarted) >= liveMaxAge {
+				x.LiveStarted = now // Gadwall started this one itself
+			}
 		}
 	})
 	s.live.mu.Lock()
