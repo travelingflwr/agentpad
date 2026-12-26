@@ -172,8 +172,10 @@ same list as its home tab. A global Rex shortcut opens it.
   is restarted by rexurrect, and resumes with `--continue`.
 - **Follow-ups.** "Tell me when it finishes", "check the deploy in 20 min":
   a notice when the state changes, or a check-in prompt sent at a set time.
-- **Usage limits.** When Claude says it hit its limit, the card says when it
-  resets, and agentpad sends "continue" then, if you turn that on.
+- **Usage limits.** Claude Code (2.1.234 and later) waits in its open session
+  and carries on by itself after the reset, so agentpad doesn't send
+  "continue": the board says the agent is paused and when the limit resets.
+  Still to find out: whether an owned agent (`agentpad-engine`) waits too.
 
 ### 5. Router and memory
 One message, from the inbox or Gadwall, with no agent picked. A long-running

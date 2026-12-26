@@ -375,6 +375,12 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 		r.fillCircle(img, cx, cy, 3.2, r.pal.accent)
 		line2 = orDefault(a.Activity, "Working")
 	case stIdle:
+		if atLimit(a.State, a.Activity) { // paused, not done: it carries on when the limit resets
+			r.fillCircle(img, cx, cy, 6, r.tinted(r.amber(), 0.3))
+			r.fillCircle(img, cx, cy, 3.2, r.amber())
+			line2, line2Col = a.Activity, r.amber()
+			break
+		}
 		r.fillCircle(img, cx, cy, 6, r.tinted(r.green(), 0.9))
 		r.check(img, cx, cy, 8, rgb(255, 255, 255))
 		line2 = "Done"
