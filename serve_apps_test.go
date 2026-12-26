@@ -24,6 +24,7 @@ func until(t *testing.T, what string, ok func() bool) {
 // appBridge is a bridge with an app on this machine reading its events.
 func appBridge(t *testing.T) (s *server, local device, leave func()) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // not this machine's own paired devices
 	os.MkdirAll(stateDir(), 0o700)
 	s = &server{subs: map[chan []byte]bool{}}
 	s.saveInfo(func(si *serveInfo) { si.PID, si.Port = os.Getpid(), 1 })
