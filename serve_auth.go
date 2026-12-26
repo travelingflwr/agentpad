@@ -41,6 +41,10 @@ type device struct {
 	LiveOn    bool   `json:"live_on,omitempty"`
 	LiveStart string `json:"live_start_token,omitempty"` // push-to-start
 	LiveToken string `json:"live_token,omitempty"`       // the current activity
+
+	// LiveStarted is when an activity last started that the bridge hasn't
+	// ended. Kept on disk, so a restarted bridge doesn't start a second.
+	LiveStarted time.Time `json:"live_started,omitzero"`
 }
 
 func configDir() string {

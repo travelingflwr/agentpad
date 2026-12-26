@@ -65,3 +65,10 @@ func TestThemeColors(t *testing.T) {
 		t.Error("a terminal that answers for some colors shouldn't hold up the first frame")
 	}
 }
+
+func TestAtALimitIsPaused(t *testing.T) {
+	a := Agent{State: stIdle, Activity: limitActivity + "3:45pm"}
+	if l := lookOf(a); l != lookIdle {
+		t.Errorf("got look %d, want idle: it isn't done", l)
+	}
+}

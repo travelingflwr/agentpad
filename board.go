@@ -379,6 +379,10 @@ func drawCard(r *renderer, img *image.RGBA, a Agent, y0, w, pitch float64) {
 	case stWorking:
 		line2 = orDefault(a.Activity, "Working")
 	case stIdle:
+		if atLimit(a.State, a.Activity) { // paused, not done: it carries on when the limit resets
+			line2 = a.Activity
+			break
+		}
 		line2 = "Done"
 		if a.Activity != "" {
 			line2 = a.Activity

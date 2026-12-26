@@ -31,6 +31,9 @@ func lookOf(a Agent) stateLook {
 	case stWorking:
 		return lookWorking
 	case stIdle:
+		if atLimit(a.State, a.Activity) {
+			return lookIdle // paused until the limit resets
+		}
 		if a.Card != nil && len(a.Card.Points) > 0 && leadPoint(*a.Card).Kind == "error" {
 			return lookTrouble
 		}

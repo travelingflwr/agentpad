@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -268,6 +269,7 @@ type hookInput struct {
 	TaskID         string          `json:"task_id"`
 	TaskSubject    string          `json:"task_subject"`
 	Reason         string          `json:"reason"`
+	Error          string          `json:"error"` // StopFailure: what kind of error
 }
 
 // recordEvent updates the session's record for one hook event.
@@ -354,7 +356,7 @@ func recordEvent(in hookInput) error {
 				a.Said = oneLine(stripMarkdown(in.LastMessage), 240)
 			}
 			if in.Event == "StopFailure" {
-				a.Activity = "Stopped with an error"
+				a.Activity = failureActivity(in)
 			} else {
 				a.Activity = ""
 			}
@@ -365,6 +367,30 @@ func recordEvent(in hookInput) error {
 		}
 	})
 	return err
+}
+
+// limitReset finds when a usage limit resets in Claude Code's message:
+// "You've hit your 5-hour limit · resets 7pm (America/Phoenix)".
+var limitReset = regexp.MustCompile(`(?i)\blimit\b.*?\bresets (?:at )?([^(·\n]+)`)
+
+// failureActivity says why a turn stopped. A usage limit isn't a fault: it
+// says when it resets, and Claude Code itself carries on then, unless
+// autoContinueAtUsageLimit is off. So agentpad never sends "continue" to a
+// session in a pane; that would send it twice.
+func failureActivity(in hookInput) string {
+	if in.Error == "rate_limit" {
+		if m := limitReset.FindStringSubmatch(in.LastMessage); m != nil {
+			return limitActivity + oneLine(strings.TrimSpace(m[1]), 40)
+		}
+	}
+	return "Stopped with an error"
+}
+
+const limitActivity = "Usage limit · resets "
+
+// atLimit reports whether an agent is paused at a usage limit.
+func atLimit(state agentState, activity string) bool {
+	return state == stIdle && strings.HasPrefix(activity, limitActivity)
 }
 
 // setTask adds or updates one of Claude's tasks.

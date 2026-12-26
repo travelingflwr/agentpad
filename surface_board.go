@@ -31,7 +31,7 @@ func boardSurface(snap apiSnapshot, now time.Time) surfaceDoc {
 		}
 		// Working or waiting: what it's doing. Idle: what it last said. Never machine text.
 		tries := []string{a.Activity, a.Prompt, a.Said}
-		if a.State == stIdle {
+		if a.State == stIdle && !atLimit(a.State, a.Activity) {
 			tries = []string{a.Said, a.Recap, a.Prompt}
 		}
 		doing := ""
