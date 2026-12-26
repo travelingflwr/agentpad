@@ -6,7 +6,8 @@ package main
 // relay can implement the same interface later without the app changing.
 //
 // What a push says is fixed and deliberately thin: "An agent needs you in
-// <project>". Commands, diffs, paths and host names never go in a push, so
+// <project>", with random IDs for the request and the pairing. Commands,
+// diffs, paths and host names never go in a push, so
 // moving to a relay later exposes nothing new. The app fetches the details
 // from the bridge when it opens.
 
@@ -133,14 +134,8 @@ func (p *apnsDirect) token() (string, error) {
 	return p.jwt, nil
 }
 
-func (p *apnsDirect) push(d device, a alert) error {
-	if d.APNsToken == "" {
-		return nil
-	}
-	host := "https://api.push.apple.com"
-	if d.APNsEnv != "production" {
-		host = "https://api.sandbox.push.apple.com"
-	}
+// pushPayload is all that goes through Apple.
+func pushPayload(d device, a alert) map[string]any {
 	payload := map[string]any{
 		"aps": map[string]any{
 			"alert":     map[string]string{"title": a.Title, "body": a.Body},
@@ -150,13 +145,28 @@ func (p *apnsDirect) push(d device, a alert) error {
 	}
 	if a.RequestID != "" {
 		payload["rid"] = a.RequestID
-		// Gadwall's service extension fetches the request from this Mac and shows
+		// Which of its pairings this is, for a phone that follows several computers:
+		// Allow and Deny must reach the one that asked. The ID is random, and we
+		// made it up for this phone, so it tells Apple nothing.
+		payload["did"] = d.ID
+		// Gadwall's service extension fetches the request from this computer and shows
 		// it on the phone, so the command never passes through Apple.
 		aps := payload["aps"].(map[string]any)
 		aps["mutable-content"] = 1
 		aps["category"] = orDefault(a.Category, "NEEDS_YOU")
 	}
-	body, _ := json.Marshal(payload)
+	return payload
+}
+
+func (p *apnsDirect) push(d device, a alert) error {
+	if d.APNsToken == "" {
+		return nil
+	}
+	host := "https://api.push.apple.com"
+	if d.APNsEnv != "production" {
+		host = "https://api.sandbox.push.apple.com"
+	}
+	body, _ := json.Marshal(pushPayload(d, a))
 	jwt, err := p.token()
 	if err != nil {
 		return err
